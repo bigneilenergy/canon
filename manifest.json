@@ -1,0 +1,17 @@
+{
+  "name": "canon",
+  "id": "1614122027635168713",
+  "api": "1.0.0",
+  "main": "code.js",
+  "ui": "ui.html",
+  "editorType": ["figma"],
+  "networkAccess": {
+    "allowedDomains": [
+      "https://canon-proxy.nlaguinaldo.workers.dev"
+    ],
+    "devAllowedDomains": [
+      "https://canon-proxy.nlaguinaldo.workers.dev"
+    ],
+    "reasoning": "AI suggestions routed through Cloudflare Worker proxy to handle CORS requirements"
+  }
+}

@@ -1,0 +1,3352 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=320">
+<title>canon</title>
+<style>
+/* ── Reset ─────────────────────────────────────────────────────────────────── */
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+button { cursor: pointer; font-family: inherit; border: none; outline: none; }
+input, textarea, select { font-family: inherit; outline: none; }
+a { color: inherit; text-decoration: none; }
+
+/* ── Design tokens ──────────────────────────────────────────────────────────── */
+:root {
+  --bg:           #141414;
+  --surface:      #1F1F1F;
+  --divider:      #2A2A2A;
+  --text:         rgba(255,255,255,0.90);
+  --text-sub:     rgba(255,255,255,0.40);
+  --accent:       #F5A623;
+  --accent-sub:   rgba(245,166,35,0.10);
+  --border:       rgba(255,255,255,0.08);
+  --border-acc:   #F5A623;
+  --green-bg:     #166534;
+  --green-text:   #4ADE80;
+  --red-bg:       #3A1A1A;
+  --red-text:     #F87171;
+  --radius:       6px;
+  --panel:        320px;
+}
+
+/* ── Base ───────────────────────────────────────────────────────────────────── */
+html, body {
+  width: var(--panel);
+  height: 640px;
+  overflow: hidden;
+  background: var(--bg);
+  color: var(--text);
+  font-family: Inter, system-ui, sans-serif;
+  font-size: 12px;
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+}
+
+/* ── Scrollbar ──────────────────────────────────────────────────────────────── */
+::-webkit-scrollbar { width: 4px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.12); border-radius: 2px; }
+
+/* ── Panel layout ───────────────────────────────────────────────────────────── */
+#app {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  position: relative;
+  overflow: hidden;
+}
+
+/* ── Header ─────────────────────────────────────────────────────────────────── */
+#header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 12px 14px 10px;
+  border-bottom: 1px solid var(--border);
+  flex-shrink: 0;
+  position: relative;
+  z-index: 10;
+}
+.header-wordmark {
+  color: var(--accent);
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  flex-shrink: 0;
+}
+.header-conv {
+  flex: 1;
+  font-size: 10px;
+  color: var(--text-sub);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.header-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border-radius: var(--radius);
+  background: transparent;
+  color: var(--text-sub);
+  font-size: 14px;
+  flex-shrink: 0;
+  transition: background 0.15s, color 0.15s;
+}
+.header-btn:hover { background: rgba(255,255,255,0.06); color: var(--text); }
+
+/* ── Tabs ────────────────────────────────────────────────────────────────────── */
+#tabs {
+  display: flex;
+  border-bottom: 1px solid var(--border);
+  flex-shrink: 0;
+}
+.tab {
+  flex: 1;
+  padding: 8px 0;
+  text-align: center;
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--text-sub);
+  background: transparent;
+  border-bottom: 2px solid transparent;
+  transition: color 0.15s, border-color 0.15s;
+}
+.tab.active { color: var(--accent); border-bottom-color: var(--accent); }
+.tab:hover:not(.active) { color: var(--text); }
+
+/* ── Tab content ────────────────────────────────────────────────────────────── */
+#tab-content {
+  flex: 1;
+  overflow: hidden;
+  position: relative;
+}
+.tab-panel {
+  position: absolute;
+  inset: 0;
+  display: none;
+  flex-direction: column;
+  overflow: hidden;
+}
+.tab-panel.active { display: flex; }
+
+/* ── Annotate tab ───────────────────────────────────────────────────────────── */
+#annotate-scroll {
+  flex: 1;
+  overflow-y: auto;
+  overflow-x: hidden;
+  padding: 0 0 8px;
+}
+#annotate-footer {
+  display: flex;
+  gap: 8px;
+  padding: 10px 14px;
+  border-top: 1px solid var(--border);
+  flex-shrink: 0;
+}
+
+/* ── Empty / prompt states ──────────────────────────────────────────────────── */
+.state-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  gap: 8px;
+  padding: 40px 24px;
+  color: var(--text-sub);
+  height: 100%;
+}
+.state-empty-icon { font-size: 24px; opacity: 0.5; margin-bottom: 4px; }
+.state-empty-title { font-size: 12px; font-weight: 500; color: var(--text); }
+.state-empty-body { font-size: 11px; color: var(--text-sub); line-height: 1.6; }
+
+/* ── Viewer banner ──────────────────────────────────────────────────────────── */
+#viewer-banner {
+  display: none;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 14px;
+  background: var(--accent-sub);
+  border-bottom: 1px solid rgba(245,166,35,0.2);
+  font-size: 11px;
+  color: var(--accent);
+  flex-shrink: 0;
+}
+
+/* ── Stale banner ───────────────────────────────────────────────────────────── */
+#stale-banner {
+  display: none;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 14px;
+  background: var(--accent-sub);
+  border-bottom: 1px solid rgba(245,166,35,0.2);
+  flex-shrink: 0;
+}
+.stale-title { font-size: 11px; font-weight: 600; color: var(--accent); }
+.stale-sub { font-size: 10px; color: var(--text-sub); }
+.stale-actions { display: flex; gap: 6px; }
+
+/* ── Component header section ───────────────────────────────────────────────── */
+#comp-header {
+  padding: 12px 14px;
+  border-bottom: 1px solid var(--border);
+}
+.comp-name-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 6px;
+}
+.comp-name-input {
+  flex: 1;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 5px 8px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text);
+  min-width: 0;
+}
+.comp-name-input:focus { border-color: var(--accent); }
+.comp-name-input:disabled { opacity: 0.5; cursor: not-allowed; }
+.conv-badge {
+  font-size: 11px;
+  flex-shrink: 0;
+}
+.conv-badge.ok { color: var(--green-text); }
+.conv-badge.warn { color: var(--accent); }
+.name-suggest-row {
+  display: none;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 6px;
+  padding: 8px;
+  background: var(--surface);
+  border-radius: var(--radius);
+  border: 1px solid var(--border);
+}
+.name-suggest-preview {
+  font-size: 11px;
+  color: var(--text-sub);
+}
+.name-suggest-preview strong { color: var(--text); font-weight: 500; }
+.name-suggest-actions { display: flex; gap: 6px; }
+
+/* ── Documentation fields ───────────────────────────────────────────────────── */
+.field-section {
+  border-bottom: 1px solid var(--border);
+}
+.field-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 14px 0;
+  cursor: pointer;
+  user-select: none;
+}
+.field-label {
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  color: var(--text-sub);
+  text-transform: uppercase;
+}
+.field-collapse-icon {
+  font-size: 10px;
+  color: var(--text-sub);
+  transition: transform 0.15s;
+}
+.field-section.collapsed .field-collapse-icon { transform: rotate(-90deg); }
+.field-body { padding: 6px 14px 10px; }
+.field-section.collapsed .field-body { display: none; }
+.field-textarea {
+  width: 100%;
+  background: var(--divider);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 7px 9px;
+  font-size: 11px;
+  color: var(--text);
+  resize: vertical;
+  min-height: 60px;
+  max-height: 200px;
+  line-height: 1.5;
+  transition: border-color 0.15s, background 0.15s;
+}
+.field-textarea:focus { border-color: rgba(255,255,255,0.2); }
+.field-textarea.ai-populated { background: var(--accent-sub); border-color: rgba(245,166,35,0.3); }
+.field-textarea.generating { animation: canonPulse 1.5s ease-in-out infinite; }
+.field-textarea:disabled { opacity: 0.4; cursor: not-allowed; }
+.field-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-top: 5px;
+}
+.ai-chip {
+  font-size: 9px;
+  color: var(--text-sub);
+  letter-spacing: 0.04em;
+}
+.char-count {
+  font-size: 9px;
+  color: var(--text-sub);
+  text-align: right;
+}
+.char-count.near-limit { color: var(--accent); }
+.field-suggest-btn {
+  font-size: 10px;
+  font-weight: 500;
+  color: var(--accent);
+  background: transparent;
+  padding: 3px 7px;
+  border-radius: var(--radius);
+  border: 1px solid rgba(245,166,35,0.3);
+  margin-left: auto;
+  display: block;
+  margin-top: 5px;
+  transition: background 0.15s;
+}
+.field-suggest-btn:hover { background: var(--accent-sub); }
+.field-suggest-btn:disabled { opacity: 0.4; cursor: not-allowed; }
+.readonly-field {
+  width: 100%;
+  padding: 7px 9px;
+  background: var(--divider);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  font-size: 11px;
+  color: var(--text-sub);
+  line-height: 1.5;
+  min-height: 36px;
+}
+
+/* ── Status section ─────────────────────────────────────────────────────────── */
+#status-section {
+  padding: 12px 14px;
+  border-bottom: 1px solid var(--border);
+}
+.status-label {
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  color: var(--text-sub);
+  text-transform: uppercase;
+  margin-bottom: 8px;
+}
+.status-options {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+.status-option {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  cursor: pointer;
+  padding: 4px 6px;
+  border-radius: var(--radius);
+  transition: background 0.15s;
+}
+.status-option:hover { background: rgba(255,255,255,0.04); }
+.status-option input[type="radio"] { accent-color: var(--accent); }
+.status-option-label {
+  font-size: 11px;
+  color: var(--text);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.status-pill {
+  font-size: 9px;
+  font-weight: 600;
+  padding: 2px 6px;
+  border-radius: 99px;
+  letter-spacing: 0.04em;
+}
+.status-pill.draft    { background: var(--divider); color: var(--text-sub); }
+.status-pill.review   { background: var(--accent-sub); color: var(--accent); }
+.status-pill.ready    { background: var(--green-bg); color: var(--green-text); }
+.status-pill.deprecated { background: var(--red-bg); color: var(--red-text); }
+#replaced-by-row {
+  display: none;
+  margin-top: 8px;
+  padding: 0 6px;
+}
+.replaced-by-input {
+  width: 100%;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 5px 8px;
+  font-size: 11px;
+  color: var(--text);
+}
+.replaced-by-input:focus { border-color: var(--accent); }
+.replaced-by-input::placeholder { color: var(--text-sub); }
+
+/* ── Disambiguation (component set) ────────────────────────────────────────── */
+#compset-state {
+  padding: 16px 14px;
+}
+.compset-title {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-sub);
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  margin-bottom: 2px;
+}
+.compset-name {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text);
+  margin-bottom: 12px;
+}
+.compset-body { font-size: 11px; color: var(--text-sub); margin-bottom: 10px; }
+.compset-select {
+  width: 100%;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 5px 8px;
+  font-size: 11px;
+  color: var(--text);
+  margin-bottom: 8px;
+}
+
+/* ── Multi-select state ─────────────────────────────────────────────────────── */
+#multi-state { padding: 16px 14px; }
+.multi-count {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-sub);
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  margin-bottom: 12px;
+}
+.multi-action {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px;
+  background: var(--surface);
+  border-radius: var(--radius);
+  margin-bottom: 8px;
+  cursor: pointer;
+  border: 1px solid var(--border);
+  transition: border-color 0.15s;
+}
+.multi-action:hover { border-color: rgba(255,255,255,0.2); }
+.multi-action-title { font-size: 11px; font-weight: 600; color: var(--text); }
+.multi-action-desc { font-size: 10px; color: var(--text-sub); }
+
+/* ── External library state ─────────────────────────────────────────────────── */
+#external-state { padding: 20px 14px 16px; }
+.external-title { font-size: 12px; font-weight: 600; color: var(--text); margin-bottom: 8px; }
+.external-body { font-size: 11px; color: var(--text-sub); line-height: 1.6; margin-bottom: 10px; }
+.external-learn-link { font-size: 10px; color: var(--text-sub); opacity: 0.55; text-decoration: none; cursor: pointer; }
+.external-learn-link:hover { opacity: 0.9; }
+/* Amber warning banner shown when opt-in is enabled for external components */
+.external-warning-banner {
+  margin: 0;
+  padding: 8px 14px;
+  font-size: 10px;
+  line-height: 1.5;
+  color: #C99A2E;
+  background: rgba(201, 154, 46, 0.08);
+  border-bottom: 1px solid rgba(201, 154, 46, 0.15);
+}
+
+/* ── Buttons ────────────────────────────────────────────────────────────────── */
+.btn {
+  flex: 1;
+  padding: 7px 10px;
+  border-radius: var(--radius);
+  font-size: 11px;
+  font-weight: 600;
+  transition: opacity 0.15s, background 0.15s;
+  text-align: center;
+}
+.btn:disabled { opacity: 0.4; cursor: not-allowed; }
+.btn-primary {
+  background: var(--accent);
+  color: #141414;
+}
+.btn-primary:hover:not(:disabled) { opacity: 0.85; }
+.btn-secondary {
+  background: var(--surface);
+  color: var(--text);
+  border: 1px solid var(--border);
+}
+.btn-secondary:hover:not(:disabled) { background: rgba(255,255,255,0.08); }
+.btn-ghost {
+  background: transparent;
+  color: var(--text-sub);
+}
+.btn-ghost:hover:not(:disabled) { color: var(--text); }
+.btn-accent-ghost {
+  background: transparent;
+  color: var(--accent);
+  border: 1px solid rgba(245,166,35,0.3);
+}
+.btn-accent-ghost:hover:not(:disabled) { background: var(--accent-sub); }
+.btn-danger {
+  background: var(--red-bg);
+  color: var(--red-text);
+}
+.btn-danger:hover:not(:disabled) { opacity: 0.8; }
+.btn-sm { padding: 4px 8px; font-size: 10px; font-weight: 500; }
+.btn-full { width: 100%; }
+
+/* ── Library tab ────────────────────────────────────────────────────────────── */
+#library-panel {
+  flex: 1;
+  overflow-y: auto;
+  overflow-x: hidden;
+  padding-bottom: 16px;
+}
+.lib-header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--border);
+  flex-shrink: 0;
+}
+.lib-filter {
+  flex: 1;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 4px 8px;
+  font-size: 11px;
+  color: var(--text);
+}
+.lib-rescan-btn {
+  font-size: 10px;
+  font-weight: 500;
+  color: var(--text-sub);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 4px 10px;
+  flex-shrink: 0;
+  transition: color 0.15s;
+}
+.lib-rescan-btn:hover { color: var(--text); }
+.lib-cancel-btn {
+  font-size: 10px;
+  font-weight: 500;
+  color: var(--accent);
+  background: transparent;
+  border: 1px solid rgba(245,166,35,0.3);
+  border-radius: var(--radius);
+  padding: 4px 10px;
+  flex-shrink: 0;
+  display: none;
+}
+.lib-partial-badge {
+  font-size: 9px;
+  font-weight: 500;
+  color: var(--text-sub);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 99px;
+  padding: 2px 8px;
+  flex-shrink: 0;
+}
+#lib-startover-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 12px;
+  font-size: 10px;
+}
+.lib-startover-btn {
+  color: var(--text-sub);
+  cursor: pointer;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  background: none;
+  border: none;
+  padding: 0;
+  font-size: 10px;
+}
+.lib-startover-btn:hover { color: var(--text); }
+.lib-startover-yes, .lib-startover-no {
+  font-size: 10px;
+  background: none;
+  border: none;
+  cursor: pointer;
+  padding: 2px 6px;
+  border-radius: var(--radius);
+}
+.lib-startover-yes { color: var(--text); background: var(--surface); border: 1px solid var(--border); }
+.lib-startover-no { color: var(--text-sub); }
+.gen-cancel-btn {
+  font-size: 10px;
+  color: var(--text-sub);
+  background: none;
+  border: none;
+  cursor: pointer;
+  padding: 0 0 0 8px;
+  flex-shrink: 0;
+}
+.gen-cancel-btn:hover { color: var(--text); }
+
+/* ── Coverage / health ──────────────────────────────────────────────────────── */
+.lib-metrics {
+  padding: 12px 14px;
+  border-bottom: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.metric-row { display: flex; flex-direction: column; gap: 4px; }
+.metric-label {
+  font-size: 9px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  color: var(--text-sub);
+  text-transform: uppercase;
+  display: flex;
+  justify-content: space-between;
+}
+.metric-label span { color: var(--text); }
+.metric-bar {
+  height: 3px;
+  background: rgba(255,255,255,0.08);
+  border-radius: 2px;
+  overflow: hidden;
+}
+.metric-bar-fill {
+  height: 100%;
+  background: var(--accent);
+  border-radius: 2px;
+  transition: width 0.4s ease;
+}
+.metric-bar-fill.green { background: var(--green-text); }
+
+/* ── Library first-use state ────────────────────────────────────────────────── */
+#lib-first-use {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  gap: 8px;
+  padding: 40px 24px;
+}
+#lib-scanning {
+  padding: 12px 14px;
+  font-size: 11px;
+  color: var(--text-sub);
+  display: none;
+}
+.scan-progress {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 11px;
+  color: var(--text-sub);
+}
+.scan-spinner {
+  width: 12px;
+  height: 12px;
+  border: 2px solid rgba(255,255,255,0.1);
+  border-top-color: var(--accent);
+  border-radius: 50%;
+  animation: spin 0.8s linear infinite;
+  flex-shrink: 0;
+}
+.lib-last-scan {
+  padding: 6px 14px;
+  font-size: 10px;
+  color: var(--text-sub);
+  border-bottom: 1px solid var(--border);
+}
+
+/* ── Library group/section ──────────────────────────────────────────────────── */
+.lib-section {
+  border-bottom: 1px solid var(--border);
+}
+.lib-section-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 9px 14px;
+  cursor: pointer;
+  user-select: none;
+}
+.lib-section-title {
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  color: var(--text-sub);
+  text-transform: uppercase;
+}
+.lib-section-count {
+  font-size: 10px;
+  color: var(--text-sub);
+}
+.lib-section-collapse {
+  font-size: 10px;
+  color: var(--text-sub);
+  transition: transform 0.15s;
+}
+.lib-section.collapsed .lib-section-collapse { transform: rotate(-90deg); }
+.lib-section.collapsed .lib-section-body { display: none; }
+.lib-group-header {
+  padding: 7px 14px 4px;
+  font-size: 9px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  color: var(--text-sub);
+  text-transform: uppercase;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.lib-item {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 14px;
+  cursor: pointer;
+  transition: background 0.12s;
+}
+.lib-item:hover { background: rgba(255,255,255,0.04); }
+.lib-item-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+.lib-item-dot.undoc { background: rgba(255,255,255,0.15); }
+.lib-item-dot.doc { background: var(--accent); }
+.lib-item-name {
+  flex: 1;
+  font-size: 11px;
+  color: var(--text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+.lib-item-status {
+  font-size: 9px;
+  font-weight: 600;
+  flex-shrink: 0;
+}
+.lib-item-status.ready { color: var(--green-text); }
+.lib-item-status.review { color: var(--accent); }
+.lib-item-status.draft { color: var(--text-sub); }
+.lib-item-status.deprecated { color: var(--red-text); }
+.lib-load-more {
+  display: block;
+  width: 100%;
+  padding: 8px;
+  text-align: center;
+  font-size: 10px;
+  color: var(--text-sub);
+  background: transparent;
+  border: none;
+  cursor: pointer;
+  transition: color 0.15s;
+}
+.lib-load-more:hover { color: var(--text); }
+
+/* ── Batch actions ──────────────────────────────────────────────────────────── */
+#lib-batch {
+  display: none;
+  gap: 8px;
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--border);
+}
+
+/* ── Settings drawer ────────────────────────────────────────────────────────── */
+#settings-drawer {
+  position: absolute;
+  top: 0; right: 0; bottom: 0;
+  width: 100%;
+  background: var(--bg);
+  border-left: 1px solid var(--border);
+  transform: translateX(100%);
+  transition: transform 0.2s ease;
+  z-index: 50;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+#settings-drawer.open { transform: translateX(0); }
+.settings-header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 12px 14px;
+  border-bottom: 1px solid var(--border);
+  flex-shrink: 0;
+}
+.settings-title {
+  flex: 1;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text);
+}
+.settings-scroll {
+  flex: 1;
+  overflow-y: auto;
+  padding-bottom: 20px;
+}
+.settings-section {
+  border-bottom: 1px solid var(--border);
+  padding: 14px;
+}
+.settings-section-title {
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  color: var(--text-sub);
+  text-transform: uppercase;
+  margin-bottom: 10px;
+}
+.settings-row {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  margin-bottom: 10px;
+}
+.settings-row:last-child { margin-bottom: 0; }
+.settings-row label {
+  font-size: 11px;
+  color: var(--text-sub);
+}
+.settings-input {
+  width: 100%;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 6px 9px;
+  font-size: 11px;
+  color: var(--text);
+}
+.settings-input:focus { border-color: var(--accent); }
+.settings-input::placeholder { color: var(--text-sub); }
+.settings-radio-group {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.settings-radio {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 11px;
+  color: var(--text);
+  cursor: pointer;
+}
+.settings-radio input { accent-color: var(--accent); }
+.settings-link {
+  font-size: 10px;
+  color: var(--accent);
+  cursor: pointer;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.settings-note {
+  font-size: 10px;
+  color: var(--text-sub);
+  line-height: 1.5;
+  margin-top: 6px;
+}
+.settings-danger {
+  padding: 14px;
+}
+
+/* Badge position grid */
+.badge-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 4px;
+  margin-bottom: 10px;
+}
+.badge-pos-btn {
+  padding: 6px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  font-size: 9px;
+  color: var(--text-sub);
+  text-align: center;
+  cursor: pointer;
+  transition: border-color 0.15s, color 0.15s;
+}
+.badge-pos-btn.active {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+.badge-margin-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+.badge-margin-input {
+  width: 60px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 4px 6px;
+  font-size: 11px;
+  color: var(--text);
+  text-align: center;
+}
+.badge-margin-label { font-size: 11px; color: var(--text-sub); }
+
+/* System tags */
+.sys-list { display: flex; flex-direction: column; gap: 6px; margin-bottom: 10px; }
+.sys-item {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 6px 8px;
+  background: var(--surface);
+  border-radius: var(--radius);
+  border: 1px solid var(--border);
+}
+.sys-dot { width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0; }
+.sys-name { flex: 1; font-size: 11px; color: var(--text); }
+.sys-status-tag {
+  font-size: 9px;
+  color: var(--text-sub);
+}
+.sys-remove-btn {
+  font-size: 10px;
+  color: var(--text-sub);
+  background: transparent;
+  width: 16px;
+  height: 16px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 3px;
+  cursor: pointer;
+}
+.sys-remove-btn:hover { background: var(--divider); color: var(--red-text); }
+
+/* Export section */
+.export-btns { display: flex; gap: 8px; }
+
+/* Reset confirm */
+#reset-confirm {
+  display: none;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px;
+  background: var(--red-bg);
+  border-radius: var(--radius);
+  border: 1px solid rgba(248,113,113,0.2);
+  margin-top: 10px;
+}
+.reset-confirm-text { font-size: 11px; color: var(--text-sub); line-height: 1.6; }
+.reset-confirm-label { font-size: 10px; color: var(--text-sub); }
+
+/* ── Onboarding overlay ──────────────────────────────────────────────────────── */
+#onboarding {
+  position: absolute;
+  inset: 0;
+  background: var(--bg);
+  z-index: 100;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.ob-body {
+  flex: 1;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  padding: 24px 20px;
+  gap: 16px;
+}
+.ob-step {
+  font-size: 10px;
+  color: var(--text-sub);
+  letter-spacing: 0.06em;
+  font-weight: 500;
+}
+.ob-wordmark {
+  font-size: 22px;
+  font-weight: 700;
+  color: var(--accent);
+  letter-spacing: -0.02em;
+}
+.ob-title {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text);
+}
+.ob-body-text {
+  font-size: 12px;
+  color: var(--text-sub);
+  line-height: 1.7;
+}
+.ob-radio-group {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.ob-radio {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  padding: 10px;
+  background: var(--surface);
+  border-radius: var(--radius);
+  border: 1px solid var(--border);
+  cursor: pointer;
+  transition: border-color 0.15s;
+}
+.ob-radio.selected { border-color: var(--accent); }
+.ob-radio input { margin-top: 2px; accent-color: var(--accent); }
+.ob-radio-label { font-size: 11px; font-weight: 500; color: var(--text); }
+.ob-radio-desc { font-size: 10px; color: var(--text-sub); margin-top: 2px; }
+.ob-key-row { display: flex; flex-direction: column; gap: 6px; }
+.ob-key-input {
+  width: 100%;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 7px 9px;
+  font-size: 12px;
+  color: var(--text);
+  letter-spacing: 0.05em;
+}
+.ob-key-input:focus { border-color: var(--accent); }
+.ob-provider-link {
+  font-size: 11px;
+  color: var(--accent);
+  cursor: pointer;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.ob-note {
+  font-size: 10px;
+  color: var(--text-sub);
+  line-height: 1.6;
+  padding: 8px 10px;
+  background: var(--surface);
+  border-radius: var(--radius);
+  border: 1px solid var(--border);
+}
+.ob-footer {
+  display: flex;
+  gap: 8px;
+  padding: 14px 20px;
+  border-top: 1px solid var(--border);
+  flex-shrink: 0;
+}
+.ob-custom-pattern-input {
+  width: 100%;
+  margin-top: 6px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 6px 9px;
+  font-size: 11px;
+  color: var(--text);
+  display: none;
+}
+.ob-custom-pattern-input:focus { border-color: var(--accent); }
+
+/* ── Onboarding theme swatches ──────────────────────────────────────────────── */
+.ob-swatch-row {
+  display: flex;
+  gap: 10px;
+  margin-top: 12px;
+}
+.ob-swatch {
+  flex: 1;
+  border-radius: 8px;
+  border: 2px solid transparent;
+  cursor: pointer;
+  overflow: hidden;
+  transition: border-color 0.15s;
+}
+.ob-swatch.selected { border-color: var(--accent); }
+.ob-swatch-preview {
+  height: 64px;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  padding: 8px 10px;
+  gap: 4px;
+}
+.ob-swatch-preview-line {
+  height: 5px;
+  border-radius: 3px;
+  width: 80%;
+}
+.ob-swatch-preview-line.short { width: 55%; }
+.ob-swatch-label {
+  font-size: 10px;
+  font-weight: 600;
+  text-align: center;
+  padding: 5px 4px;
+  color: var(--text-sub);
+}
+.ob-swatch.selected .ob-swatch-label { color: var(--accent); }
+.ob-accent-row {
+  margin-top: 10px;
+  display: none;
+}
+.ob-accent-row-label {
+  font-size: 10px;
+  color: var(--text-sub);
+  margin-bottom: 4px;
+}
+.ob-accent-input-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.ob-accent-swatch {
+  width: 28px;
+  height: 28px;
+  border-radius: 4px;
+  border: 1px solid var(--border);
+  flex-shrink: 0;
+}
+.ob-accent-input {
+  flex: 1;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 5px 8px;
+  font-size: 11px;
+  color: var(--text);
+}
+.ob-accent-input:focus { border-color: var(--accent); }
+
+/* ── Animations ─────────────────────────────────────────────────────────────── */
+@keyframes canonPulse {
+  0%   { border-color: rgba(245,166,35,0.2); }
+  50%  { border-color: rgba(245,166,35,0.8); }
+  100% { border-color: rgba(245,166,35,0.2); }
+}
+@keyframes spin {
+  to { transform: rotate(360deg); }
+}
+</style>
+</head>
+<body>
+<div id="app">
+
+  <!-- ── Onboarding overlay ───────────────────────────────────────────────── -->
+  <div id="onboarding" style="display:none">
+    <div class="ob-body" id="ob-body"></div>
+    <div class="ob-footer" id="ob-footer"></div>
+  </div>
+
+  <!-- ── Header ──────────────────────────────────────────────────────────── -->
+  <div id="header">
+    <span class="header-wordmark">◆ canon</span>
+    <span class="header-conv" id="header-conv">Convention: Slash</span>
+    <button class="header-btn" id="settings-btn" title="Settings">⚙</button>
+    <button class="header-btn" id="close-btn" title="Close">✕</button>
+  </div>
+
+  <!-- ── Tabs ────────────────────────────────────────────────────────────── -->
+  <div id="tabs">
+    <button class="tab active" data-tab="annotate">Annotate</button>
+    <button class="tab" data-tab="library">Library</button>
+  </div>
+
+  <!-- ── Tab content ─────────────────────────────────────────────────────── -->
+  <div id="tab-content">
+
+    <!-- ANNOTATE TAB -->
+    <div class="tab-panel active" id="annotate-tab">
+      <!-- Viewer banner -->
+      <div id="viewer-banner">
+        <span>👁</span>
+        <span>Viewer access — documentation is read-only</span>
+      </div>
+      <!-- Stale banner -->
+      <div id="stale-banner">
+        <div>
+          <div class="stale-title">⚠ Component updated since last documented</div>
+          <div class="stale-sub" id="stale-days">Last documented — days ago</div>
+        </div>
+        <div class="stale-actions">
+          <button class="btn btn-secondary btn-sm" id="review-fields-btn">Review fields</button>
+          <button class="btn btn-primary btn-sm" id="mark-current-btn">Mark as current</button>
+        </div>
+      </div>
+
+      <!-- Scroll area -->
+      <div id="annotate-scroll">
+
+        <!-- Empty state -->
+        <div id="empty-state" class="state-empty">
+          <div class="state-empty-icon">◆</div>
+          <div class="state-empty-title">Select a component to begin</div>
+          <div class="state-empty-body">Click any master component or instance on the canvas.</div>
+        </div>
+
+        <!-- Component set disambiguation -->
+        <div id="compset-state" style="display:none">
+          <div class="compset-title">Component Set Selected</div>
+          <div class="compset-name" id="compset-name">—</div>
+          <div class="compset-body">Select a specific variant to annotate, or annotate the most common variant:</div>
+          <button class="btn btn-secondary btn-full" id="compset-suggested-btn" style="margin-bottom:8px">—</button>
+          <select class="compset-select" id="compset-select">
+            <option value="">Choose variant ▾</option>
+          </select>
+          <button class="btn btn-primary btn-full" id="compset-confirm-btn">Annotate selected variant</button>
+        </div>
+
+        <!-- Multi-select state -->
+        <div id="multi-state" style="display:none">
+          <div class="multi-count" id="multi-count">0 COMPONENTS SELECTED</div>
+          <div class="multi-action" id="multi-suggest-btn">
+            <div class="multi-action-title">◆ Suggest all selected</div>
+            <div class="multi-action-desc">Generates AI suggestions for all undocumented components in selection.</div>
+          </div>
+          <div class="multi-action" id="multi-step-btn">
+            <div class="multi-action-title">Annotate individually</div>
+            <div class="multi-action-desc">Steps through each component one at a time.</div>
+          </div>
+        </div>
+
+        <!-- External library state — blocking, no annotation fields shown -->
+        <div id="external-state" style="display:none">
+          <div class="external-title">External library component</div>
+          <div class="external-body">This component lives in an external library. To document it properly, open the source file and annotate it there. Documentation added here won't be visible to your team in the source library.</div>
+          <a class="external-learn-link" id="external-learn-link">Learn more about canon's annotation model</a>
+        </div>
+
+        <!-- Component working state -->
+        <div id="comp-working" style="display:none">
+          <!-- Amber warning banner — visible only when opt-in local annotation is active for an external component -->
+          <div id="external-warning-banner" class="external-warning-banner" style="display:none">
+            Local annotation only. This documentation is stored in this file and will not sync to the source library.
+          </div>
+          <!-- Component name section -->
+          <div id="comp-header">
+            <div class="comp-name-row">
+              <input type="text" class="comp-name-input" id="comp-name-input" placeholder="Component name" />
+              <span class="conv-badge ok" id="conv-badge">✓</span>
+            </div>
+            <div style="display:flex;justify-content:flex-end">
+              <button class="btn btn-accent-ghost btn-sm" id="suggest-name-btn">◆ Suggest name</button>
+            </div>
+            <!-- Name suggestion preview -->
+            <div class="name-suggest-row" id="name-suggest-row">
+              <div class="name-suggest-preview">Suggested: <strong id="name-suggest-value">—</strong></div>
+              <div class="name-suggest-actions">
+                <button class="btn btn-secondary btn-sm" id="name-dismiss-btn">Dismiss</button>
+                <button class="btn btn-secondary btn-sm" id="name-edit-btn">Edit</button>
+                <button class="btn btn-primary btn-sm" id="name-apply-btn">Apply</button>
+              </div>
+            </div>
+          </div>
+
+          <!-- Documentation fields -->
+          <div id="doc-fields">
+            <!-- fields injected by renderDocFields() -->
+          </div>
+
+          <!-- Status section -->
+          <div id="status-section">
+            <div class="status-label">Status</div>
+            <div class="status-options">
+              <label class="status-option">
+                <input type="radio" name="status" value="draft" checked />
+                <span class="status-option-label">Draft <span class="status-pill draft">Draft</span></span>
+              </label>
+              <label class="status-option">
+                <input type="radio" name="status" value="review" />
+                <span class="status-option-label">In Review <span class="status-pill review">In Review</span></span>
+              </label>
+              <label class="status-option">
+                <input type="radio" name="status" value="ready" />
+                <span class="status-option-label">Ready for Handoff <span class="status-pill ready">Ready</span></span>
+              </label>
+              <label class="status-option">
+                <input type="radio" name="status" value="deprecated" />
+                <span class="status-option-label">Deprecated <span class="status-pill deprecated">Deprecated</span></span>
+              </label>
+            </div>
+            <div id="replaced-by-row">
+              <input type="text" class="replaced-by-input" id="replaced-by-input" placeholder="Replaced by: component name" />
+            </div>
+          </div>
+
+        </div><!-- /comp-working -->
+      </div><!-- /annotate-scroll -->
+
+      <!-- Footer -->
+      <div id="annotate-footer">
+        <button class="btn btn-secondary" id="suggest-all-btn" disabled>◆ Suggest all</button>
+        <button class="btn btn-primary" id="place-frame-btn" disabled>Place on canvas</button>
+      </div>
+    </div><!-- /annotate-tab -->
+
+    <!-- LIBRARY TAB -->
+    <div class="tab-panel" id="library-tab">
+      <!-- Library header row -->
+      <div class="lib-header">
+        <select class="lib-filter" id="lib-system-filter">
+          <option value="">All Systems ▾</option>
+        </select>
+        <span id="lib-partial-badge" class="lib-partial-badge" style="display:none">Partial scan</span>
+        <button class="lib-rescan-btn" id="lib-rescan-btn">Rescan</button>
+        <button class="lib-cancel-btn" id="lib-cancel-btn">Cancel</button>
+      </div>
+      <!-- Start-over row (only in partial state) -->
+      <div id="lib-startover-row" style="display:none">
+        <span id="lib-startover-btn" class="lib-startover-btn">Start over?</span>
+        <span id="lib-startover-confirm" style="display:none">
+          <button class="lib-startover-yes" id="lib-startover-yes">Yes, start over</button>
+          <button class="lib-startover-no" id="lib-startover-no">Keep partial</button>
+        </span>
+      </div>
+      <div id="library-panel">
+        <!-- First use -->
+        <div id="lib-first-use">
+          <div class="state-empty-icon">◆</div>
+          <div class="state-empty-title">Scan your file</div>
+          <div class="state-empty-body" style="margin-bottom:16px">Discover all components and track documentation coverage.</div>
+          <button class="btn btn-primary" id="lib-scan-btn" style="width:140px">Scan file</button>
+        </div>
+        <!-- Scanning -->
+        <div id="lib-scanning">
+          <div class="scan-progress">
+            <div class="scan-spinner"></div>
+            <span id="scan-status-text">Scanning...</span>
+            <button id="gen-cancel-btn" class="gen-cancel-btn" style="display:none">Cancel</button>
+          </div>
+        </div>
+        <!-- Results -->
+        <div id="lib-results" style="display:none">
+          <div class="lib-last-scan" id="lib-last-scan">Last scanned just now</div>
+          <!-- Metrics -->
+          <div class="lib-metrics" id="lib-metrics">
+            <div class="metric-row">
+              <div class="metric-label">Coverage <span id="coverage-label">0 of 0</span></div>
+              <div class="metric-bar"><div class="metric-bar-fill" id="coverage-bar" style="width:0%"></div></div>
+            </div>
+            <div class="metric-row">
+              <div class="metric-label">Health Score <span id="health-label">0 / 6</span></div>
+              <div class="metric-bar"><div class="metric-bar-fill green" id="health-bar" style="width:0%"></div></div>
+            </div>
+          </div>
+          <!-- Batch actions -->
+          <div id="lib-batch" style="display:none">
+            <button class="btn btn-secondary btn-sm" id="select-undoc-btn">Select all undocumented</button>
+            <button class="btn btn-accent-ghost btn-sm" id="suggest-undoc-btn">◆ Suggest all undocumented</button>
+          </div>
+          <!-- Component lists injected here -->
+          <div id="lib-component-lists"></div>
+        </div>
+      </div>
+    </div><!-- /library-tab -->
+
+  </div><!-- /tab-content -->
+
+  <!-- ── Settings drawer ─────────────────────────────────────────────────── -->
+  <div id="settings-drawer">
+    <div class="settings-header">
+      <span class="settings-title">Settings</span>
+      <button class="header-btn" id="settings-close-btn">✕</button>
+    </div>
+    <div class="settings-scroll">
+
+      <!-- AI Provider -->
+      <div class="settings-section">
+        <div class="settings-section-title">AI Provider</div>
+        <div class="settings-radio-group" id="settings-provider-group">
+          <label class="settings-radio">
+            <input type="radio" name="s-provider" value="anthropic" checked /> Anthropic (claude-sonnet)
+          </label>
+          <label class="settings-radio">
+            <input type="radio" name="s-provider" value="openai" /> OpenAI (gpt-4o)
+          </label>
+        </div>
+        <div class="settings-row" style="margin-top:10px">
+          <label>API Key</label>
+          <input type="password" class="settings-input" id="settings-api-key" placeholder="Paste your API key" />
+          <span class="settings-link" id="settings-provider-link">Get a key at console.anthropic.com</span>
+        </div>
+        <div class="settings-note">API access is separate from Claude.ai and ChatGPT subscriptions.</div>
+      </div>
+
+      <!-- Naming Convention -->
+      <div class="settings-section">
+        <div class="settings-section-title">Naming Convention</div>
+        <div class="settings-radio-group" id="settings-conv-group">
+          <label class="settings-radio"><input type="radio" name="s-conv" value="slash" checked /> Slash separated (Button/Primary)</label>
+          <label class="settings-radio"><input type="radio" name="s-conv" value="kebab" /> Kebab case (button-primary)</label>
+          <label class="settings-radio"><input type="radio" name="s-conv" value="camel" /> Camel case (ButtonPrimary)</label>
+          <label class="settings-radio"><input type="radio" name="s-conv" value="custom" /> Custom</label>
+        </div>
+        <input type="text" class="settings-input" id="settings-conv-custom" placeholder="e.g. Button_Primary" style="margin-top:8px;display:none" />
+        <div style="margin-top:10px">
+          <button class="btn btn-primary btn-sm" id="settings-conv-save">Save convention</button>
+        </div>
+      </div>
+
+      <!-- Annotation Location -->
+      <div class="settings-section">
+        <div class="settings-section-title">Annotation Location</div>
+        <div class="settings-radio-group" id="settings-loc-group">
+          <label class="settings-radio"><input type="radio" name="s-loc" value="adjacent" checked /> Same page</label>
+          <label class="settings-radio"><input type="radio" name="s-loc" value="page" /> Dedicated page</label>
+        </div>
+        <div id="migration-progress-msg" style="display:none;margin-top:8px;font-size:10px;opacity:0.6"></div>
+      </div>
+
+      <!-- Annotation Style -->
+      <div class="settings-section">
+        <div class="settings-section-title">Annotation Style</div>
+        <div class="ob-swatch-row" id="settings-swatch-row">
+          <div class="ob-swatch selected" id="s-swatch-dark" data-theme="dark">
+            <div class="ob-swatch-preview" style="background:#141414">
+              <div class="ob-swatch-preview-line" style="background:rgba(245,166,35,0.9)"></div>
+              <div class="ob-swatch-preview-line short" style="background:rgba(255,255,255,0.4)"></div>
+              <div class="ob-swatch-preview-line" style="background:rgba(255,255,255,0.15)"></div>
+            </div>
+            <div class="ob-swatch-label">Dark</div>
+          </div>
+          <div class="ob-swatch" id="s-swatch-light" data-theme="light">
+            <div class="ob-swatch-preview" style="background:#ffffff;border-bottom:1px solid #e8e8e8">
+              <div class="ob-swatch-preview-line" style="background:rgba(245,166,35,0.9)"></div>
+              <div class="ob-swatch-preview-line short" style="background:rgba(9,9,9,0.4)"></div>
+              <div class="ob-swatch-preview-line" style="background:rgba(9,9,9,0.15)"></div>
+            </div>
+            <div class="ob-swatch-label">Light</div>
+          </div>
+          <div class="ob-swatch" id="s-swatch-neutral" data-theme="neutral">
+            <div class="ob-swatch-preview" style="background:#f5f5f5">
+              <div class="ob-swatch-preview-line" style="background:rgba(245,166,35,0.9)"></div>
+              <div class="ob-swatch-preview-line short" style="background:rgba(30,30,30,0.4)"></div>
+              <div class="ob-swatch-preview-line" style="background:rgba(30,30,30,0.15)"></div>
+            </div>
+            <div class="ob-swatch-label">Neutral</div>
+          </div>
+        </div>
+        <div style="margin-top:10px">
+          <div style="font-size:10px;color:var(--text-sub);margin-bottom:4px">Custom accent color (hex)</div>
+          <div style="display:flex;align-items:center;gap:8px">
+            <div class="ob-accent-swatch" id="s-accent-swatch" style="background:#F5A623"></div>
+            <input type="text" class="settings-input" id="s-accent-input" placeholder="#F5A623" value="#F5A623" maxlength="7" style="flex:1" />
+          </div>
+        </div>
+        <div style="margin-top:10px">
+          <button class="btn btn-primary btn-sm" id="settings-style-save">Save style</button>
+        </div>
+      </div>
+
+      <!-- Design Framework -->
+      <div class="settings-section">
+        <div class="settings-section-title">Design Framework</div>
+        <div class="settings-radio-group" id="settings-fw-group">
+          <label class="settings-radio"><input type="radio" name="s-fw" value="none" checked /> None / Custom</label>
+          <label class="settings-radio"><input type="radio" name="s-fw" value="material" /> Material Design</label>
+          <label class="settings-radio"><input type="radio" name="s-fw" value="carbon" /> Carbon (IBM)</label>
+          <label class="settings-radio"><input type="radio" name="s-fw" value="fluent" /> Fluent (Microsoft)</label>
+          <label class="settings-radio"><input type="radio" name="s-fw" value="hig" /> Human Interface Guidelines (Apple)</label>
+        </div>
+        <div style="margin-top:10px">
+          <button class="btn btn-primary btn-sm" id="settings-fw-save">Save framework</button>
+        </div>
+        <div style="margin-top:6px;font-size:10px;color:var(--text-sub)">Takes effect on the next AI suggestion.</div>
+      </div>
+
+      <!-- Design Systems -->
+      <div class="settings-section">
+        <div class="settings-section-title">Design Systems</div>
+        <div class="sys-list" id="sys-list"></div>
+        <button class="btn btn-secondary btn-sm btn-full" id="add-system-btn">+ Add system</button>
+        <div id="add-system-form" style="display:none;margin-top:10px;flex-direction:column;gap:6px">
+          <input type="text" class="settings-input" id="new-sys-name" placeholder="System name" />
+          <div style="display:flex;align-items:center;gap:8px">
+            <label style="font-size:11px;color:var(--text-sub)">Color:</label>
+            <input type="color" id="new-sys-color" value="#F5A623" style="width:36px;height:24px;border:none;background:none;cursor:pointer" />
+          </div>
+          <button class="btn btn-primary btn-sm" id="save-system-btn">Save system</button>
+        </div>
+      </div>
+
+      <!-- Thumbnail Badge -->
+      <div class="settings-section">
+        <div class="settings-section-title">Thumbnail Badge</div>
+        <div class="badge-grid" id="badge-pos-grid">
+          <button class="badge-pos-btn" data-pos="top-left">↖</button>
+          <button class="badge-pos-btn" data-pos="top-center">↑</button>
+          <button class="badge-pos-btn" data-pos="top-right">↗</button>
+          <button class="badge-pos-btn" data-pos="mid-left">←</button>
+          <button class="badge-pos-btn" data-pos="center">·</button>
+          <button class="badge-pos-btn" data-pos="mid-right">→</button>
+          <button class="badge-pos-btn active" data-pos="bot-right">↘</button>
+          <button class="badge-pos-btn" data-pos="bot-center">↓</button>
+          <button class="badge-pos-btn" data-pos="bot-left">↙</button>
+        </div>
+        <div class="badge-margin-row">
+          <span class="badge-margin-label">Margin:</span>
+          <input type="number" class="badge-margin-input" id="badge-margin" value="32" min="0" max="120" />
+          <span class="badge-margin-label">px</span>
+        </div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap">
+          <button class="btn btn-primary btn-sm" id="badge-action-btn">Place badge</button>
+          <button class="btn btn-ghost btn-sm" id="remove-badge-btn">Remove</button>
+        </div>
+        <div id="badge-no-frame-msg" style="display:none;margin-top:6px;font-size:10px;opacity:0.6">Select a frame to use as thumbnail first.</div>
+        <div id="badge-not-placed-msg" style="display:none;margin-top:6px;font-size:10px;opacity:0.6">No badge placed yet. Use Place badge to add one.</div>
+        <div style="margin-top:8px">
+          <button class="btn btn-ghost btn-sm btn-full" id="set-cover-frame-btn">Set selected frame as cover</button>
+        </div>
+      </div>
+
+      <!-- Export -->
+      <div class="settings-section">
+        <div class="settings-section-title">Export</div>
+        <div class="export-btns">
+          <button class="btn btn-secondary btn-sm" id="export-md-btn" style="flex:1">Export Markdown</button>
+          <button class="btn btn-secondary btn-sm" id="export-json-btn" style="flex:1">Export JSON</button>
+        </div>
+        <div id="export-empty-msg" style="display:none;margin-top:8px;font-size:10px;opacity:0.6">No documented components found. Document at least one component before exporting.</div>
+      </div>
+
+      <!-- Onboarding -->
+      <div class="settings-section">
+        <button class="btn btn-ghost btn-sm btn-full" id="revisit-ob-btn">Revisit setup</button>
+      </div>
+
+      <!-- Advanced -->
+      <div class="settings-section">
+        <div class="settings-label">ADVANCED</div>
+        <label class="settings-checkbox-label" style="display:flex;align-items:flex-start;gap:8px;cursor:pointer">
+          <input type="checkbox" id="s-allow-external" style="margin-top:2px;flex-shrink:0" />
+          <span style="font-size:11px;color:var(--text-sub);line-height:1.5">Allow local annotations for external library components</span>
+        </label>
+      </div>
+
+      <!-- Danger zone -->
+      <div class="settings-danger">
+        <button class="btn btn-danger btn-sm btn-full" id="reset-btn">Reset all canon data</button>
+        <div id="reset-confirm" style="display:none">
+          <div class="reset-confirm-text">This will permanently delete all annotation frames, documentation content, coverage data, system configurations, and the thumbnail badge.<br><br>This cannot be undone.</div>
+          <div class="reset-confirm-label">Type RESET to confirm:</div>
+          <input type="text" class="settings-input" id="reset-confirm-input" placeholder="RESET" />
+          <div style="display:flex;gap:8px;margin-top:4px">
+            <button class="btn btn-ghost btn-sm" id="reset-cancel-btn">Cancel</button>
+            <button class="btn btn-danger btn-sm" id="reset-confirm-btn" disabled style="flex:1">Confirm reset</button>
+          </div>
+        </div>
+      </div>
+
+    </div><!-- /settings-scroll -->
+  </div><!-- /settings-drawer -->
+
+</div><!-- /app -->
+
+<script>
+// ── canon UI — Vanilla JS ────────────────────────────────────────────────────
+// All communication with code.js via parent.postMessage / window.onmessage
+
+// ── State ────────────────────────────────────────────────────────────────────
+const state = {
+  activeTab: 'annotate',
+  isViewer: false,
+  settings: {},
+  provider: null,
+  hasKey: false,
+  currentComponent: null,   // SELECTION_DATA payload
+  currentStatus: 'draft',
+  scanData: null,
+  isScanRunning: false,
+  libPage: 0,
+  libPageSize: 50,
+  badgePosition: 'bot-right',
+  badgeMargin: 32,
+  hasBadge: false,
+  obStep: 1,
+  obProvider: 'anthropic',
+  obConvention: 'slash',
+  obLocation: 'adjacent',
+  obFramework: 'none',
+  obTheme: 'dark',
+  obAccent: '#F5A623',
+  fieldGenerating: {},       // fieldKey -> bool
+  fieldUserTyped: {},        // fieldKey -> bool (typed during generation)
+  multiNodeIds: [],
+  multiStepIdx: 0,
+  systems: [],
+  partialState: null,        // { completed, total, lastIndex } when a batch was cancelled
+  isBatchRunning: false,
+};
+
+// ── Field definitions ────────────────────────────────────────────────────────
+const FIELDS = [
+  { key: 'designRationale',  label: 'Design rationale',          limit: 600, multi: true, placeholder: 'Why does this component exist? What user problem does it solve?' },
+  { key: 'wtu',              label: 'When to use',               limit: 300, multi: true },
+  { key: 'wntu',             label: 'When not to use',           limit: 300, multi: true },
+  { key: 'vg',               label: 'Variant decision guide',    limit: 500, multi: true },
+  { key: 'sl',               label: 'Slots',                     limit: 500, multi: true },
+  { key: 'designPrinciples', label: 'Design principles applied', limit: 400, multi: true, placeholder: 'Which team design principles does this component embody or enforce?', frameworkOnly: true },
+  { key: 'a11y',             label: 'Accessibility notes',       limit: 400, multi: true },
+  { key: 'con',              label: 'Contribution notes',        limit: 400, multi: true },
+  { key: 'evolutionNotes',   label: 'Evolution notes',           limit: 600, multi: true, placeholder: 'What changed from previous versions and why? What was considered and rejected?', noSuggest: true },
+  { key: 'rel',              label: 'Related components',        limit: 200, multi: false },
+  { key: 'tok',              label: 'Tokens used',               limit: null, multi: true, noSuggest: true },
+];
+
+// ── Boot ─────────────────────────────────────────────────────────────────────
+function boot() {
+  bindEvents();
+  renderDocFields();
+  send('INIT');
+}
+
+// ── Message sending ──────────────────────────────────────────────────────────
+function send(type, data) {
+  parent.postMessage({ pluginMessage: { type, ...data } }, '*');
+}
+
+// ── Message receiving ────────────────────────────────────────────────────────
+window.onmessage = (event) => {
+  const msg = event.data.pluginMessage;
+  if (!msg) return;
+  switch (msg.type) {
+    case 'INIT_DATA':           handleInitData(msg.payload);          break;
+    case 'SELECTION_DATA':      handleSelectionData(msg.payload);     break;
+    case 'SELECTION_EMPTY':     handleSelectionEmpty();               break;
+    case 'SELECTION_MULTIPLE':  handleSelectionMultiple(msg.count);   break;
+    case 'SELECTION_COMPONENT_SET': handleCompSet(msg.variants, msg.setName); break;
+    case 'SCAN_PROGRESS':       handleScanProgress(msg.found);        break;
+    case 'SCAN_COMPLETE':       handleScanComplete(msg.payload);      break;
+    case 'SCAN_CANCELLED':      handleScanCancelled();                break;
+    case 'AI_RESULT':           handleAiResult(msg.field, msg.value); break;
+    case 'AI_NAME_RESULT':      handleAiNameResult(msg.suggestedName); break;
+    case 'AI_ERROR':            handleAiError(msg.code, msg.message); break;
+    case 'BATCH_PROGRESS':      handleBatchProgress(msg.current, msg.total); break;
+    case 'BATCH_COMPLETE':      handleBatchComplete();                break;
+    case 'BATCH_CANCELLED':     handleBatchCancelled(msg);            break;
+    case 'PARTIAL_STALE':       handlePartialStale();                 break;
+    case 'FRAME_PLACED':        handleFramePlaced(msg.frameId);       break;
+    case 'PLACE_ERROR':         showToast(msg.error || 'Failed to place frame.', 'error'); break;
+    case 'SAVE_CONFIRMED':      /* no-op */                           break;
+    case 'STATUS_SAVED':        /* no-op */                           break;
+    case 'STALE_DETECTED':      handleStaleDetected(msg.daysSince);  break;
+    case 'RENAME_CONFIRMED':    handleRenameConfirmed(msg.newName);   break;
+    case 'EXPORT_DATA':         handleExportData(msg);                break;
+    case 'EXPORT_EMPTY':
+      $('export-empty-msg').style.display = 'block';
+      break;
+    case 'SETTINGS_SAVED':      updateFrameworkSuggests();            break;
+    case 'RESET_COMPLETE':      handleResetComplete();                break;
+    case 'BADGE_PLACED': {
+      const wasNew = !state.hasBadge;
+      state.hasBadge = true;
+      updateBadgeActionBtn();
+      $('badge-no-frame-msg').style.display = 'none';
+      showToast(wasNew ? 'Badge placed' : 'Badge updated', 'ok');
+      break;
+    }
+    case 'BADGE_REMOVED':
+      state.hasBadge = false;
+      updateBadgeActionBtn();
+      break;
+    case 'BADGE_NO_FRAME':
+      $('badge-no-frame-msg').style.display = 'block';
+      break;
+    case 'MIGRATION_PROGRESS': {
+      const prog = $('migration-progress-msg');
+      if (prog) { prog.style.display = 'block'; prog.textContent = `Migrating… ${msg.done} / ${msg.total}`; }
+      break;
+    }
+    case 'MIGRATION_COMPLETE': {
+      const prog = $('migration-progress-msg');
+      if (prog) { prog.style.display = 'none'; prog.textContent = ''; }
+      break;
+    }
+    case 'ERROR':               showError(msg.message);              break;
+  }
+};
+
+// ── INIT_DATA ────────────────────────────────────────────────────────────────
+function handleInitData(payload) {
+  state.settings = payload.settings || {};
+  state.provider = payload.provider;
+  state.hasKey = payload.hasKey;
+  state.isViewer = payload.isViewer || false;
+  state.systems = (state.settings.sys || []);
+
+  // Convention display
+  const convMap = { slash: 'Slash', kebab: 'Kebab', camel: 'Camel', custom: 'Custom' };
+  const convKey = state.settings.conv || 'slash';
+  $('header-conv').textContent = 'Convention: ' + (convMap[convKey] || 'Slash');
+
+  // Badge prefs + live state
+  state.badgePosition = (state.settings.badge && state.settings.badge.pos) || 'bot-right';
+  state.badgeMargin = (state.settings.badge && state.settings.badge.margin) || 32;
+  state.hasBadge = payload.hasBadge || false;
+  $('badge-margin').value = state.badgeMargin;
+  document.querySelectorAll('.badge-pos-btn').forEach(b => {
+    b.classList.toggle('active', b.dataset.pos === state.badgePosition);
+  });
+  updateBadgeActionBtn();
+
+  // Viewer mode
+  if (state.isViewer) {
+    $('viewer-banner').style.display = 'flex';
+    setAnnotateReadOnly(true);
+  }
+
+  // Onboarding check
+  if (!state.settings.setup) {
+    showOnboarding(1);
+    return;
+  }
+
+  // Settings drawer restore
+  syncSettingsDrawer();
+  updateFrameworkSuggests();
+  populateSystemFilter();
+
+  // Check for cached scan
+  if (payload.scanData) {
+    state.scanData = payload.scanData;
+    renderLibraryResults();
+  }
+
+  // Restore partial state from previous session
+  if (payload.partialState) {
+    applyPartialState(payload.partialState);
+  }
+
+  send('GET_SELECTION');
+}
+
+// ── SELECTION handlers ────────────────────────────────────────────────────────
+function handleSelectionEmpty() {
+  showAnnotateState('empty');
+  setAnnotateFooterEnabled(false);
+}
+
+function handleSelectionMultiple(count) {
+  state.multiNodeIds = [];
+  showAnnotateState('multi');
+  $('multi-count').textContent = count + ' COMPONENTS SELECTED';
+  setAnnotateFooterEnabled(false);
+}
+
+function handleCompSet(variants, setName) {
+  showAnnotateState('compset');
+  $('compset-name').textContent = setName || '—';
+  const sel = $('compset-select');
+  sel.innerHTML = '<option value="">Choose variant ▾</option>';
+  if (variants && variants.length) {
+    variants.forEach((v) => {
+      const opt = document.createElement('option');
+      opt.value = v.id || v;
+      opt.textContent = v.name || v;
+      sel.appendChild(opt);
+    });
+    const first = variants[0];
+    $('compset-suggested-btn').textContent = '★ ' + (first.name || first);
+    $('compset-suggested-btn').dataset.nodeId = first.id || first;
+  }
+  setAnnotateFooterEnabled(false);
+}
+
+function handleSelectionData(payload) {
+  if (!payload) { handleSelectionEmpty(); return; }
+  state.currentComponent = payload;
+  state.currentStatus = payload.status || 'draft';
+
+  if (payload.isExternal) {
+    const allowExternal = !!(state.settings && state.settings.allowExternalAnnotation);
+    if (!allowExternal) {
+      // Opt-in off — fully blocked state, no annotation UI shown
+      showAnnotateState('external');
+      setAnnotateFooterEnabled(false);
+      return;
+    }
+    // Opt-in on — show annotation form with persistent amber warning banner
+    $('external-warning-banner').style.display = '';
+  } else {
+    $('external-warning-banner').style.display = 'none';
+  }
+
+  showAnnotateState('working');
+
+  // Name — variants are read-only (name controlled by component set)
+  $('comp-name-input').value = payload.name || '';
+  $('comp-name-input').disabled = !!payload.isVariant;
+  $('suggest-name-btn').style.display = payload.isVariant ? 'none' : '';
+  let variantNote = $('variant-name-note');
+  if (payload.isVariant) {
+    if (!variantNote) {
+      variantNote = document.createElement('div');
+      variantNote.id = 'variant-name-note';
+      variantNote.style.cssText = 'font-size:10px;color:var(--text-sub);margin-top:4px;';
+      variantNote.textContent = 'Variant name is controlled by component properties';
+      $('comp-name-input').parentNode.after(variantNote);
+    }
+    variantNote.style.display = '';
+  } else {
+    if (variantNote) variantNote.style.display = 'none';
+    validateConvention(payload.name || '');
+  }
+
+  // Fields
+  FIELDS.forEach(f => {
+    // ── tok: auto-detected + user-editable ───────────────────────────────────
+    // Populate with saved user tokens if present; fall back to auto-extracted;
+    // show fallback placeholder if neither found. Never overwrite saved edits.
+    if (f.key === 'tok') {
+      const ta = $('field-ta-tok');
+      if (!ta) return;
+      const saved = Array.isArray(payload.fields && payload.fields.tok) ? payload.fields.tok : [];
+      const extracted = Array.isArray(payload.tokExtracted) ? payload.tokExtracted : [];
+      if (saved.length > 0) {
+        ta.value = saved.join('\n');
+        ta.placeholder = 'One token per line';
+      } else if (extracted.length > 0) {
+        ta.value = extracted.join('\n');
+        ta.placeholder = 'One token per line';
+      } else {
+        ta.value = '';
+        ta.placeholder = 'No tokens detected. Add manually.';
+      }
+      return;
+    }
+
+    const ta = $('field-ta-' + f.key);
+    if (!ta) return;
+    const val = (payload.fields && payload.fields[f.key]) || '';
+    ta.value = val;
+    ta.classList.remove('ai-populated');
+    const chip = $('ai-chip-' + f.key);
+    if (chip) {
+      const isAi = payload.fields && payload.fields.ai && payload.fields.ai.includes(f.key);
+      chip.style.display = isAi ? 'block' : 'none';
+      if (isAi) ta.classList.add('ai-populated');
+    }
+    updateCharCount(f.key, val);
+  });
+
+  // Slots visibility
+  const hasSlots = payload.fields && payload.fields.sl;
+  const slSection = $('field-section-sl');
+  if (slSection) slSection.style.display = payload.hasSlots === false && !hasSlots ? 'none' : '';
+
+  // Status
+  const statusInputs = document.querySelectorAll('input[name="status"]');
+  statusInputs.forEach(r => { r.checked = r.value === state.currentStatus; });
+  $('replaced-by-row').style.display = state.currentStatus === 'deprecated' ? 'block' : 'none';
+  if (payload.replacedBy) $('replaced-by-input').value = payload.replacedBy;
+
+  setAnnotateFooterEnabled(!state.isViewer);
+}
+
+// ── Show annotate state ───────────────────────────────────────────────────────
+function showAnnotateState(which) {
+  $('empty-state').style.display    = which === 'empty'    ? '' : 'none';
+  $('compset-state').style.display  = which === 'compset'  ? '' : 'none';
+  $('multi-state').style.display    = which === 'multi'    ? '' : 'none';
+  $('external-state').style.display = which === 'external' ? '' : 'none';
+  $('comp-working').style.display   = which === 'working'  ? '' : 'none';
+  if (which !== 'working') {
+    $('stale-banner').style.display = 'none';
+  }
+}
+
+function setAnnotateFooterEnabled(on) {
+  $('suggest-all-btn').disabled = !on;
+  $('place-frame-btn').disabled = !on;
+}
+
+// ── Doc fields rendering ──────────────────────────────────────────────────────
+function renderDocFields() {
+  const container = $('doc-fields');
+  container.innerHTML = '';
+  FIELDS.forEach(f => {
+    const section = document.createElement('div');
+    section.className = 'field-section';
+    section.id = 'field-section-' + f.key;
+
+    const header = document.createElement('div');
+    header.className = 'field-header';
+    header.innerHTML = `
+      <span class="field-label">${f.label}</span>
+      <span class="field-collapse-icon">▾</span>
+    `;
+    header.addEventListener('click', () => {
+      section.classList.toggle('collapsed');
+    });
+
+    const body = document.createElement('div');
+    body.className = 'field-body';
+
+    const ta = document.createElement('textarea');
+    ta.className = 'field-textarea';
+    ta.id = 'field-ta-' + f.key;
+    ta.placeholder = f.placeholder || (f.label + '...');
+    if (f.limit) ta.maxLength = f.limit;
+    if (!f.multi) ta.style.minHeight = '36px';
+    ta.addEventListener('input', () => {
+      updateCharCount(f.key, ta.value);
+      // If AI was generating and user typed, mark as user-typed
+      if (state.fieldGenerating[f.key]) {
+        state.fieldUserTyped[f.key] = true;
+      }
+      // Clear AI chip on first keystroke
+      const chip = $('ai-chip-' + f.key);
+      if (chip && chip.style.display !== 'none') {
+        chip.style.display = 'none';
+        ta.classList.remove('ai-populated');
+        // Tell code.js to clear ai tag for this field
+        send('SAVE_FIELD', { field: '_clearAi_' + f.key, value: '' });
+      }
+    });
+    ta.addEventListener('blur', () => {
+      send('SAVE_FIELD', { field: f.key, value: ta.value });
+    });
+    if (state.isViewer) ta.disabled = true;
+
+    const footer = document.createElement('div');
+    footer.className = 'field-footer';
+
+    const chip = document.createElement('div');
+    chip.className = 'ai-chip';
+    chip.id = 'ai-chip-' + f.key;
+    chip.textContent = 'AI generated';
+    chip.style.display = 'none';
+
+    const charCount = document.createElement('div');
+    charCount.className = 'char-count';
+    charCount.id = 'char-count-' + f.key;
+
+    footer.appendChild(chip);
+    footer.appendChild(charCount);
+
+    body.appendChild(ta);
+    body.appendChild(footer);
+
+    // Suggest button — suppressed for noSuggest fields (e.g. tok, evolutionNotes)
+    if (!f.noSuggest) {
+      const suggestBtn = document.createElement('button');
+      suggestBtn.className = 'field-suggest-btn';
+      suggestBtn.id = 'suggest-btn-' + f.key;
+      suggestBtn.textContent = '◆ Suggest';
+      // frameworkOnly buttons are hidden initially; updateFrameworkSuggests() will show/hide
+      suggestBtn.style.display = state.isViewer ? 'none' : (f.frameworkOnly ? 'none' : '');
+      suggestBtn.addEventListener('click', () => {
+        startFieldSuggest(f.key);
+      });
+      body.appendChild(suggestBtn);
+    }
+
+    // Framework-only note — shown when no framework is set, hidden when one is
+    if (f.frameworkOnly) {
+      const fwNote = document.createElement('div');
+      fwNote.className = 'field-fw-note';
+      fwNote.id = 'fw-note-' + f.key;
+      fwNote.style.cssText = 'font-size:10px;color:var(--text-sub);opacity:0.6;margin-top:4px;padding:0 2px;';
+      fwNote.textContent = 'Set a design framework in settings to enable suggestions for this field.';
+      // Initially shown (assume no framework until updateFrameworkSuggests runs)
+      body.appendChild(fwNote);
+    }
+
+    section.appendChild(header);
+    section.appendChild(body);
+    container.appendChild(section);
+  });
+}
+
+function updateCharCount(key, value) {
+  const f = FIELDS.find(f => f.key === key);
+  if (!f || !f.limit) return;
+  const el = $('char-count-' + key);
+  if (!el) return;
+  const len = value.length;
+  const threshold = Math.floor(f.limit * 0.8);
+  if (len >= threshold) {
+    el.textContent = len + ' / ' + f.limit;
+    el.classList.toggle('near-limit', len >= threshold);
+    el.style.display = '';
+  } else {
+    el.style.display = 'none';
+  }
+}
+
+// Updates suggest button / framework note visibility for frameworkOnly fields.
+// Call whenever settings change or on init.
+function updateFrameworkSuggests() {
+  const hasFramework = state.settings && state.settings.framework && state.settings.framework !== 'none';
+  FIELDS.filter(f => f.frameworkOnly).forEach(f => {
+    const btn  = $('suggest-btn-' + f.key);
+    const note = $('fw-note-' + f.key);
+    if (btn)  btn.style.display  = state.isViewer ? 'none' : (hasFramework ? '' : 'none');
+    if (note) note.style.display = hasFramework ? 'none' : '';
+  });
+}
+
+// ── Field AI suggestion ────────────────────────────────────────────────────────
+function startFieldSuggest(key) {
+  const ta = $('field-ta-' + key);
+  const btn = $('suggest-btn-' + key);
+  if (!ta || !btn) return;
+
+  state.fieldGenerating[key] = true;
+  state.fieldUserTyped[key] = false;
+
+  btn.textContent = 'Generating...';
+  btn.disabled = true;
+  ta.classList.add('generating');
+
+  send('AI_SUGGEST', { field: key });
+}
+
+function stopFieldSuggest(key) {
+  const ta = $('field-ta-' + key);
+  const btn = $('suggest-btn-' + key);
+  if (!ta || !btn) return;
+  ta.classList.remove('generating');
+  btn.textContent = '◆ Suggest';
+  btn.disabled = false;
+  state.fieldGenerating[key] = false;
+}
+
+// ── AI result handlers ────────────────────────────────────────────────────────
+function handleAiResult(field, value) {
+  stopFieldSuggest(field);
+  if (state.fieldUserTyped[field]) return; // user wins
+  const ta = $('field-ta-' + field);
+  const chip = $('ai-chip-' + field);
+  if (!ta) return;
+  ta.value = value;
+  ta.classList.add('ai-populated');
+  if (chip) chip.style.display = 'block';
+  updateCharCount(field, value);
+  // Also blur-save it
+  send('SAVE_FIELD', { field, value });
+}
+
+function handleAiNameResult(suggestedName) {
+  $('suggest-name-btn').textContent = '◆ Suggest name';
+  $('suggest-name-btn').disabled = false;
+  $('name-suggest-value').textContent = suggestedName;
+  $('name-suggest-row').style.display = 'flex';
+}
+
+function handleAiError(code, message) {
+  // Stop any generating fields
+  FIELDS.forEach(f => {
+    if (state.fieldGenerating[f.key]) stopFieldSuggest(f.key);
+  });
+  // Inline error (simple approach: brief toast)
+  showToast('⚠ ' + (message || 'Suggestion failed'), 'error');
+}
+
+// ── Stale detection ──────────────────────────────────────────────────────────
+function handleStaleDetected(daysSince) {
+  const banner = $('stale-banner');
+  banner.style.display = 'flex';
+  $('stale-days').textContent = 'Last documented ' + daysSince + ' day' + (daysSince !== 1 ? 's' : '') + ' ago';
+}
+
+function handleRenameConfirmed(newName) {
+  $('comp-name-input').value = newName;
+  validateConvention(newName);
+  $('name-suggest-row').style.display = 'none';
+}
+
+// ── Library handlers ──────────────────────────────────────────────────────────
+function handleScanProgress(found) {
+  $('lib-first-use').style.display = 'none';
+  $('lib-scanning').style.display = 'block';
+  $('lib-results').style.display = 'none';
+  $('lib-cancel-btn').style.display = 'inline-block';
+  $('lib-rescan-btn').style.display = 'none';
+  $('scan-status-text').textContent = 'Scanning... ' + found + ' components found';
+}
+
+function handleScanComplete(payload) {
+  state.scanData = payload;
+  state.isScanRunning = false;
+  $('lib-scanning').style.display = 'none';
+  $('lib-cancel-btn').style.display = 'none';
+  $('lib-rescan-btn').style.display = '';
+  clearPartialState();
+  renderLibraryResults();
+}
+
+function handleScanCancelled() {
+  state.isScanRunning = false;
+  $('lib-scanning').style.display = 'none';
+  $('lib-cancel-btn').style.display = 'none';
+  $('lib-rescan-btn').style.display = '';
+  if (!state.scanData) $('lib-first-use').style.display = 'flex';
+}
+
+function renderLibraryResults() {
+  if (!state.scanData) return;
+  const data = state.scanData;
+  $('lib-first-use').style.display = 'none';
+  $('lib-results').style.display = '';
+
+  // Last scan time
+  if (data.ts) {
+    const elapsed = Math.round((Date.now() - data.ts) / 60000);
+    $('lib-last-scan').textContent = elapsed < 1 ? 'Last scanned just now' : 'Last scanned ' + elapsed + ' min ago';
+  }
+
+  const items = data.items || [];
+  const activeSystem = $('lib-system-filter').value;
+  const filtered = activeSystem ? items.filter(i => i.sys === activeSystem) : items;
+
+  const documented = filtered.filter(i => i.doc && i.s !== 'deprecated');
+  const undocumented = filtered.filter(i => !i.doc && i.s !== 'deprecated');
+  const deprecated = filtered.filter(i => i.s === 'deprecated');
+  const orphaned = (data.orphaned || []);
+  const total = documented.length + undocumented.length;
+
+  // Coverage
+  const covPct = total > 0 ? Math.round((documented.length / total) * 100) : 0;
+  $('coverage-label').textContent = documented.length + ' of ' + total;
+  $('coverage-bar').style.width = covPct + '%';
+
+  // Health score
+  const scores = documented.map(i => i.score || 0);
+  const health = scores.length > 0 ? (scores.reduce((a,b) => a+b, 0) / scores.length).toFixed(1) : '0.0';
+  $('health-label').textContent = health + ' / 6';
+  $('health-bar').style.width = (parseFloat(health) / 6 * 100) + '%';
+
+  // Batch actions
+  if (undocumented.length > 0 && !state.isViewer) {
+    $('lib-batch').style.display = 'flex';
+  } else {
+    $('lib-batch').style.display = 'none';
+  }
+
+  // Render lists
+  const container = $('lib-component-lists');
+  container.innerHTML = '';
+
+  if (undocumented.length > 0) {
+    container.appendChild(renderLibSection('Undocumented', undocumented, 'undoc', false));
+  }
+  if (documented.length > 0) {
+    container.appendChild(renderLibSection('Documented', documented, 'doc', false));
+  }
+  if (deprecated.length > 0) {
+    container.appendChild(renderLibSection('Deprecated', deprecated, 'deprecated', true));
+  }
+  if (orphaned.length > 0) {
+    container.appendChild(renderOrphanedSection(orphaned));
+  }
+}
+
+function renderLibSection(title, items, type, collapsed) {
+  const section = document.createElement('div');
+  section.className = 'lib-section' + (collapsed ? ' collapsed' : '');
+
+  const header = document.createElement('div');
+  header.className = 'lib-section-header';
+  header.innerHTML = `
+    <span class="lib-section-title">${title}</span>
+    <span style="display:flex;align-items:center;gap:6px">
+      <span class="lib-section-count">(${items.length})</span>
+      <span class="lib-section-collapse">▾</span>
+    </span>
+  `;
+  header.addEventListener('click', () => section.classList.toggle('collapsed'));
+
+  const body = document.createElement('div');
+  body.className = 'lib-section-body';
+
+  // Group by page + first slash segment
+  const grouped = groupItems(items);
+  let shownCount = 0;
+  const pageLimit = state.libPageSize;
+
+  grouped.forEach(({ pageName, groupName, groupItems }) => {
+    if (shownCount >= pageLimit) return;
+    const groupHeader = document.createElement('div');
+    groupHeader.className = 'lib-group-header';
+    const label = pageName + (groupName ? ' › ' + groupName : '');
+    groupHeader.innerHTML = `<span>${label}</span><span>${groupItems.length} components</span>`;
+    body.appendChild(groupHeader);
+
+    groupItems.forEach(item => {
+      if (shownCount >= pageLimit) return;
+      body.appendChild(renderLibItem(item, type));
+      shownCount++;
+    });
+  });
+
+  if (items.length > pageLimit) {
+    const loadMore = document.createElement('button');
+    loadMore.className = 'lib-load-more';
+    loadMore.textContent = 'Load more (' + (items.length - pageLimit) + ' remaining)';
+    loadMore.addEventListener('click', () => {
+      state.libPageSize += 50;
+      renderLibraryResults();
+    });
+    body.appendChild(loadMore);
+  }
+
+  section.appendChild(header);
+  section.appendChild(body);
+  return section;
+}
+
+function renderLibItem(item, type) {
+  const row = document.createElement('div');
+  row.className = 'lib-item';
+
+  const dot = document.createElement('div');
+  dot.className = 'lib-item-dot ' + (type === 'undoc' ? 'undoc' : 'doc');
+
+  const name = document.createElement('div');
+  name.className = 'lib-item-name';
+  name.textContent = item.name || item.id;
+
+  const statusEl = document.createElement('div');
+  statusEl.className = 'lib-item-status ' + (item.s || 'draft');
+  const statusMap = { draft: 'Draft', review: 'In Review', ready: 'Ready ✓', deprecated: 'Deprecated' };
+  if (item.s) statusEl.textContent = statusMap[item.s] || item.s;
+  if (item.instanceCount) statusEl.textContent = item.instanceCount + ' instances';
+
+  row.appendChild(dot);
+  row.appendChild(name);
+  if (item.s || item.instanceCount) row.appendChild(statusEl);
+
+  row.addEventListener('click', () => {
+    send('JUMP_TO_COMPONENT', { nodeId: item.id });
+    switchTab('annotate');
+  });
+
+  return row;
+}
+
+function renderOrphanedSection(orphaned) {
+  const section = document.createElement('div');
+  section.className = 'lib-section collapsed';
+
+  const header = document.createElement('div');
+  header.className = 'lib-section-header';
+  header.innerHTML = `
+    <span class="lib-section-title">Orphaned Annotations</span>
+    <span style="display:flex;align-items:center;gap:6px">
+      <span class="lib-section-count">(${orphaned.length})</span>
+      <span class="lib-section-collapse">▾</span>
+    </span>
+  `;
+  header.addEventListener('click', () => section.classList.toggle('collapsed'));
+
+  const body = document.createElement('div');
+  body.className = 'lib-section-body';
+  orphaned.forEach(o => {
+    const row = document.createElement('div');
+    row.className = 'lib-item';
+    row.innerHTML = `
+      <div class="lib-item-dot" style="background:var(--text-sub)"></div>
+      <div class="lib-item-name" style="color:var(--text-sub)">${o.name || o.id} (component deleted)</div>
+    `;
+    const removeBtn = document.createElement('button');
+    removeBtn.className = 'btn btn-ghost btn-sm';
+    removeBtn.textContent = 'Remove';
+    removeBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      send('REMOVE_ANNOTATION', { nodeId: o.frameId });
+    });
+    row.appendChild(removeBtn);
+    body.appendChild(row);
+  });
+
+  section.appendChild(header);
+  section.appendChild(body);
+  return section;
+}
+
+function groupItems(items) {
+  // Group by pageId + first slash segment of name
+  const pageMap = new Map();
+  items.forEach(item => {
+    const pageKey = item.pg || 'unknown';
+    if (!pageMap.has(pageKey)) pageMap.set(pageKey, { name: item.pageName || pageKey, groups: new Map() });
+    const page = pageMap.get(pageKey);
+    const groupKey = (item.name || '').split('/')[0] || 'Other';
+    if (!page.groups.has(groupKey)) page.groups.set(groupKey, []);
+    page.groups.get(groupKey).push(item);
+  });
+  const result = [];
+  pageMap.forEach((page, pageKey) => {
+    page.groups.forEach((groupItems, groupName) => {
+      result.push({ pageName: page.name, groupName, groupItems });
+    });
+  });
+  return result;
+}
+
+function handleBatchProgress(current, total) {
+  state.isBatchRunning = true;
+  $('scan-status-text').textContent = 'Generating suggestions... ' + current + ' of ' + total;
+  $('lib-scanning').style.display = 'block';
+  $('lib-results').style.display = 'none';
+  // Show inline cancel for batch; hide header cancel (which is for scan phase)
+  $('gen-cancel-btn').style.display = '';
+  $('lib-cancel-btn').style.display = 'none';
+  $('lib-rescan-btn').style.display = 'none';
+}
+
+function handleBatchComplete() {
+  state.isBatchRunning = false;
+  $('lib-scanning').style.display = 'none';
+  $('lib-results').style.display = '';
+  $('gen-cancel-btn').style.display = 'none';
+  $('lib-rescan-btn').style.display = '';
+  clearPartialState();
+  showToast('Suggestions generated. Review each component individually.', 'ok');
+}
+
+function handleBatchCancelled(msg) {
+  state.isBatchRunning = false;
+  $('lib-scanning').style.display = 'none';
+  $('gen-cancel-btn').style.display = 'none';
+  $('lib-rescan-btn').style.display = '';
+  if (msg.partial) {
+    applyPartialState({ completed: msg.completed, total: msg.total, lastIndex: -1 });
+    if (state.scanData) {
+      $('lib-results').style.display = '';
+    } else {
+      $('lib-first-use').style.display = 'flex';
+    }
+  } else {
+    // Nothing was completed — no partial state
+    if (state.scanData) {
+      $('lib-results').style.display = '';
+    } else {
+      $('lib-first-use').style.display = 'flex';
+    }
+  }
+}
+
+function handlePartialStale() {
+  // File changed too much to resume — clear badge and prompt rescan
+  clearPartialState();
+  showToast('File has changed significantly. Please rescan.', 'warn');
+  $('lib-first-use').style.display = state.scanData ? 'none' : 'flex';
+  if (state.scanData) $('lib-results').style.display = '';
+}
+
+// ── Partial state helpers ─────────────────────────────────────────────────────
+function applyPartialState(ps) {
+  state.partialState = ps;
+  $('lib-partial-badge').style.display = '';
+  $('lib-rescan-btn').textContent = 'Resume';
+  $('lib-startover-row').style.display = 'flex';
+  $('lib-startover-btn').style.display = '';
+  $('lib-startover-confirm').style.display = 'none';
+}
+
+function clearPartialState() {
+  state.partialState = null;
+  $('lib-partial-badge').style.display = 'none';
+  $('lib-rescan-btn').textContent = 'Rescan';
+  $('lib-startover-row').style.display = 'none';
+}
+
+function handleFramePlaced(frameId) {
+  showToast('Annotation placed on canvas', 'ok');
+}
+
+// ── Convention validation ─────────────────────────────────────────────────────
+function validateConvention(name) {
+  const conv = (state.settings && state.settings.conv) || 'slash';
+  const pat = state.settings && state.settings.convPat;
+  let compliant = false;
+  if (conv === 'slash')  compliant = /^[A-Za-z0-9 ]+(?:\/[A-Za-z0-9 ]+)*$/.test(name);
+  if (conv === 'kebab')  compliant = /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(name);
+  if (conv === 'camel')  compliant = /^[A-Z][a-zA-Z0-9]*$/.test(name);
+  if (conv === 'custom') compliant = pat ? name.indexOf(pat.split('_')[1] || '_') > -1 : true;
+  const badge = $('conv-badge');
+  badge.textContent = compliant ? '✓' : '⚠';
+  badge.className = 'conv-badge ' + (compliant ? 'ok' : 'warn');
+}
+
+// ── Batch suggest (library) ───────────────────────────────────────────────────
+// triggered from multi-state or library tab
+
+// ── Export ────────────────────────────────────────────────────────────────────
+function handleExportData(msg) {
+  $('export-empty-msg').style.display = 'none';
+
+  if (msg.format === 'markdown') {
+    // Bundle all .md files into a single zip and download it.
+    const zipBytes = createZip(msg.files);
+    const blob = new Blob([zipBytes], { type: 'application/zip' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = msg.zipName;
+    a.click();
+    URL.revokeObjectURL(url);
+  } else {
+    // JSON: single file download.
+    const blob = new Blob([msg.content], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = msg.filename;
+    a.click();
+    URL.revokeObjectURL(url);
+  }
+}
+
+// ── Minimal stored-zip generator (no compression, pure JS, no dependencies) ──
+// Produces a valid ZIP file (PKZIP format) containing stored (method 0) entries.
+// Sufficient for text files; file size is unchanged from uncompressed.
+
+function crc32(data) {
+  let crc = -1;
+  for (let i = 0; i < data.length; i++) {
+    let byte = data[i];
+    for (let j = 0; j < 8; j++) {
+      const b = (crc ^ byte) & 1;
+      crc = (crc >>> 1) ^ (b ? 0xEDB88320 : 0);
+      byte >>>= 1;
+    }
+  }
+  return (crc ^ -1) >>> 0;
+}
+
+function createZip(files) {
+  // files: [{ name: string, content: string }]
+  const enc = new TextEncoder();
+  const localHeaders = [];
+  const dataChunks = [];
+  const cdEntries = [];
+  let offset = 0;
+
+  for (const file of files) {
+    const nameBytes = enc.encode(file.name);
+    const dataBytes = enc.encode(file.content);
+    const crc = crc32(dataBytes);
+    const size = dataBytes.length;
+
+    // Local file header (30 bytes + filename)
+    const lh = new Uint8Array(30 + nameBytes.length);
+    const lv = new DataView(lh.buffer);
+    lv.setUint32(0,  0x04034b50, true); // signature
+    lv.setUint16(4,  20,         true); // version needed
+    lv.setUint16(6,  0,          true); // flags
+    lv.setUint16(8,  0,          true); // compression: stored
+    lv.setUint16(10, 0,          true); // mod time
+    lv.setUint16(12, 0,          true); // mod date
+    lv.setUint32(14, crc,        true); // CRC-32
+    lv.setUint32(18, size,       true); // compressed size
+    lv.setUint32(22, size,       true); // uncompressed size
+    lv.setUint16(26, nameBytes.length, true); // filename length
+    lv.setUint16(28, 0,          true); // extra field length
+    lh.set(nameBytes, 30);
+
+    cdEntries.push({ nameBytes, size, crc, offset });
+    offset += lh.length + size;
+    localHeaders.push(lh);
+    dataChunks.push(dataBytes);
+  }
+
+  // Central directory
+  const cdStart = offset;
+  const cdParts = [];
+  for (const e of cdEntries) {
+    const cd = new Uint8Array(46 + e.nameBytes.length);
+    const cv = new DataView(cd.buffer);
+    cv.setUint32(0,  0x02014b50, true); // CD signature
+    cv.setUint16(4,  20,         true); // version made by
+    cv.setUint16(6,  20,         true); // version needed
+    cv.setUint16(8,  0,          true); // flags
+    cv.setUint16(10, 0,          true); // compression
+    cv.setUint16(12, 0,          true); // mod time
+    cv.setUint16(14, 0,          true); // mod date
+    cv.setUint32(16, e.crc,      true); // CRC-32
+    cv.setUint32(20, e.size,     true); // compressed size
+    cv.setUint32(24, e.size,     true); // uncompressed size
+    cv.setUint16(28, e.nameBytes.length, true); // filename length
+    cv.setUint16(30, 0,          true); // extra field length
+    cv.setUint16(32, 0,          true); // file comment length
+    cv.setUint16(34, 0,          true); // disk number start
+    cv.setUint16(36, 0,          true); // internal attrs
+    cv.setUint32(38, 0,          true); // external attrs
+    cv.setUint32(42, e.offset,   true); // local header offset
+    cd.set(e.nameBytes, 46);
+    cdParts.push(cd);
+    offset += cd.length;
+  }
+  const cdSize = offset - cdStart;
+
+  // End of central directory record (22 bytes)
+  const eocd = new Uint8Array(22);
+  const ev = new DataView(eocd.buffer);
+  ev.setUint32(0,  0x06054b50,       true); // EOCD signature
+  ev.setUint16(4,  0,                true); // disk number
+  ev.setUint16(6,  0,                true); // disk with CD start
+  ev.setUint16(8,  cdEntries.length, true); // entries on this disk
+  ev.setUint16(10, cdEntries.length, true); // total entries
+  ev.setUint32(12, cdSize,           true); // CD size
+  ev.setUint32(16, cdStart,          true); // CD offset
+  ev.setUint16(20, 0,                true); // comment length
+
+  // Concatenate everything
+  const all = [...localHeaders, ...dataChunks, ...cdParts, eocd];
+  const totalLen = all.reduce((s, c) => s + c.length, 0);
+  const result = new Uint8Array(totalLen);
+  let pos = 0;
+  // Write in correct order: local headers + data interleaved, then CD, then EOCD
+  for (let i = 0; i < localHeaders.length; i++) {
+    result.set(localHeaders[i], pos); pos += localHeaders[i].length;
+    result.set(dataChunks[i],   pos); pos += dataChunks[i].length;
+  }
+  for (const cd of cdParts) { result.set(cd, pos); pos += cd.length; }
+  result.set(eocd, pos);
+  return result;
+}
+
+// ── Reset ─────────────────────────────────────────────────────────────────────
+function handleResetComplete() {
+  closeSettings();
+  state.scanData = null;
+  state.currentComponent = null;
+  showAnnotateState('empty');
+  $('lib-first-use').style.display = 'flex';
+  $('lib-results').style.display = 'none';
+  showToast('All canon data reset', 'ok');
+}
+
+// ── Event binding ─────────────────────────────────────────────────────────────
+function bindEvents() {
+  // Tabs
+  document.querySelectorAll('.tab').forEach(t => {
+    t.addEventListener('click', () => switchTab(t.dataset.tab));
+  });
+
+  // Header
+  $('settings-btn').addEventListener('click', openSettings);
+  $('close-btn').addEventListener('click', () => send('OPEN_EXTERNAL', { url: '' })); // no-op; actual close
+  $('settings-close-btn').addEventListener('click', closeSettings);
+
+  // Footer buttons
+  $('suggest-all-btn').addEventListener('click', () => {
+    send('AI_SUGGEST_ALL');
+    const hasFramework = state.settings && state.settings.framework && state.settings.framework !== 'none';
+    FIELDS.filter(f => {
+      if (f.readonly || f.noSuggest) return false;
+      // frameworkOnly fields only start UI spinner if framework is active
+      if (f.frameworkOnly && !hasFramework) return false;
+      return true;
+    }).forEach(f => startFieldSuggest(f.key));
+  });
+  $('place-frame-btn').addEventListener('click', () => send('PLACE_FRAME'));
+
+  // Stale banner
+  $('review-fields-btn').addEventListener('click', () => {
+    const first = $('field-section-wtu');
+    if (first) first.scrollIntoView({ behavior: 'smooth' });
+  });
+  $('mark-current-btn').addEventListener('click', () => {
+    send('MARK_CURRENT');
+    $('stale-banner').style.display = 'none';
+  });
+
+  // Name suggest
+  $('suggest-name-btn').addEventListener('click', () => {
+    $('suggest-name-btn').textContent = 'Generating...';
+    $('suggest-name-btn').disabled = true;
+    send('AI_SUGGEST_NAME');
+  });
+  $('name-dismiss-btn').addEventListener('click', () => {
+    $('name-suggest-row').style.display = 'none';
+  });
+  $('name-apply-btn').addEventListener('click', () => {
+    const name = $('name-suggest-value').textContent;
+    send('RENAME_COMPONENT', { name });
+  });
+  $('name-edit-btn').addEventListener('click', () => {
+    const name = $('name-suggest-value').textContent;
+    $('comp-name-input').value = name;
+    $('name-suggest-row').style.display = 'none';
+    $('comp-name-input').focus();
+  });
+
+  // Name input — validate on change, send rename on blur
+  $('comp-name-input').addEventListener('input', (e) => {
+    validateConvention(e.target.value);
+  });
+
+  // Status radios
+  document.querySelectorAll('input[name="status"]').forEach(r => {
+    r.addEventListener('change', () => {
+      state.currentStatus = r.value;
+      $('replaced-by-row').style.display = r.value === 'deprecated' ? 'block' : 'none';
+      send('SET_STATUS', { status: r.value });
+    });
+  });
+
+  // Replaced-by input
+  $('replaced-by-input').addEventListener('blur', () => {
+    send('SAVE_FIELD', { field: 'rb', value: $('replaced-by-input').value });
+  });
+
+  // Library
+  $('lib-scan-btn').addEventListener('click', () => {
+    send('RUN_SCAN');
+    state.isScanRunning = true;
+  });
+  $('lib-rescan-btn').addEventListener('click', () => {
+    if (state.partialState) {
+      // Resume from where we left off
+      if (!state.scanData) return;
+      const undocIds = (state.scanData.items || [])
+        .filter(i => !i.doc && i.s !== 'deprecated')
+        .map(i => i.id);
+      send('RESUME_BATCH', { nodeIds: undocIds });
+      state.isBatchRunning = true;
+      $('lib-results').style.display = 'none';
+      $('lib-scanning').style.display = 'block';
+      $('lib-rescan-btn').style.display = 'none';
+      $('scan-status-text').textContent = 'Resuming suggestions...';
+      $('gen-cancel-btn').style.display = '';
+    } else {
+      send('RESCAN');
+      state.isScanRunning = true;
+    }
+  });
+  $('lib-cancel-btn').addEventListener('click', () => {
+    send('CANCEL_SCAN');
+  });
+  $('gen-cancel-btn').addEventListener('click', () => {
+    send('CANCEL_BATCH');
+  });
+  $('lib-startover-btn').addEventListener('click', () => {
+    $('lib-startover-btn').style.display = 'none';
+    $('lib-startover-confirm').style.display = '';
+  });
+  $('lib-startover-yes').addEventListener('click', () => {
+    clearPartialState();
+    send('RESCAN');
+    state.isScanRunning = true;
+  });
+  $('lib-startover-no').addEventListener('click', () => {
+    $('lib-startover-btn').style.display = '';
+    $('lib-startover-confirm').style.display = 'none';
+  });
+  $('lib-system-filter').addEventListener('change', () => {
+    renderLibraryResults();
+  });
+  $('select-undoc-btn').addEventListener('click', () => {
+    // Future: tell code.js to select undocumented components on canvas
+    send('GET_SELECTION');
+  });
+  $('suggest-undoc-btn').addEventListener('click', () => {
+    if (!state.scanData) return;
+    const undocIds = (state.scanData.items || [])
+      .filter(i => !i.doc && i.s !== 'deprecated')
+      .map(i => i.id);
+    state.isBatchRunning = true;
+    $('lib-results').style.display = 'none';
+    $('lib-scanning').style.display = 'block';
+    $('lib-rescan-btn').style.display = 'none';
+    $('scan-status-text').textContent = 'Generating suggestions...';
+    $('gen-cancel-btn').style.display = '';
+    send('BATCH_SUGGEST', { nodeIds: undocIds });
+  });
+
+  // Component set
+  $('compset-suggested-btn').addEventListener('click', (e) => {
+    send('JUMP_TO_COMPONENT', { nodeId: e.target.dataset.nodeId });
+    send('GET_SELECTION');
+  });
+  $('compset-confirm-btn').addEventListener('click', () => {
+    const sel = $('compset-select');
+    if (sel.value) send('JUMP_TO_COMPONENT', { nodeId: sel.value });
+  });
+
+  // Multi
+  $('multi-suggest-btn').addEventListener('click', () => {
+    // code.js handles via SELECTION_MULTIPLE context
+    send('AI_SUGGEST_ALL');
+  });
+  $('multi-step-btn').addEventListener('click', () => {
+    send('GET_SELECTION');
+  });
+
+  // Settings — provider
+  document.querySelectorAll('input[name="s-provider"]').forEach(r => {
+    r.addEventListener('change', () => {
+      $('settings-provider-link').textContent = r.value === 'anthropic'
+        ? 'Get a key at console.anthropic.com'
+        : 'Get a key at platform.openai.com';
+      $('settings-api-key').value = '';
+    });
+  });
+  $('settings-provider-link').addEventListener('click', () => {
+    const prov = document.querySelector('input[name="s-provider"]:checked').value;
+    const url = prov === 'anthropic' ? 'https://console.anthropic.com' : 'https://platform.openai.com';
+    send('OPEN_EXTERNAL', { url });
+  });
+  $('settings-api-key').addEventListener('blur', saveProviderSettings);
+
+  // Settings — convention
+  document.querySelectorAll('input[name="s-conv"]').forEach(r => {
+    r.addEventListener('change', () => {
+      $('settings-conv-custom').style.display = r.value === 'custom' ? 'block' : 'none';
+    });
+  });
+  $('settings-conv-save').addEventListener('click', () => {
+    const conv = document.querySelector('input[name="s-conv"]:checked').value;
+    const pat = conv === 'custom' ? $('settings-conv-custom').value : '';
+    send('SAVE_SETTINGS', { settings: { conv, convPat: pat } });
+    const convMap = { slash: 'Slash', kebab: 'Kebab', camel: 'Camel', custom: 'Custom' };
+    $('header-conv').textContent = 'Convention: ' + convMap[conv];
+    state.settings.conv = conv;
+    state.settings.convPat = pat;
+    if (state.currentComponent) validateConvention(state.currentComponent.name || '');
+    showToast('Convention saved', 'ok');
+  });
+
+  // Settings — location
+  document.querySelectorAll('input[name="s-loc"]').forEach(r => {
+    r.addEventListener('change', () => {
+      send('SAVE_SETTINGS', { settings: { loc: r.value } });
+    });
+  });
+
+  // Settings — annotation style (theme + accent)
+  document.querySelectorAll('#settings-swatch-row .ob-swatch').forEach(sw => {
+    sw.addEventListener('click', () => {
+      document.querySelectorAll('#settings-swatch-row .ob-swatch').forEach(s => s.classList.remove('selected'));
+      sw.classList.add('selected');
+    });
+  });
+  $('s-accent-input').addEventListener('input', (e) => {
+    const val = e.target.value;
+    if (/^#[0-9a-fA-F]{6}$/.test(val)) {
+      $('s-accent-swatch').style.background = val;
+    }
+  });
+  $('settings-style-save').addEventListener('click', () => {
+    const selectedSwatch = document.querySelector('#settings-swatch-row .ob-swatch.selected');
+    const theme = selectedSwatch ? selectedSwatch.dataset.theme : 'dark';
+    const accentVal = $('s-accent-input').value;
+    const accent = /^#[0-9a-fA-F]{6}$/.test(accentVal) ? accentVal : '#F5A623';
+    send('SAVE_SETTINGS', { settings: { theme, accent } });
+    showToast('Annotation style saved', 'ok');
+  });
+
+  // Settings — design framework
+  $('settings-fw-save').addEventListener('click', () => {
+    const fw = document.querySelector('input[name="s-fw"]:checked');
+    if (fw) {
+      send('SAVE_SETTINGS', { settings: { framework: fw.value } });
+      if (!state.settings) state.settings = {};
+      state.settings.framework = fw.value;
+      updateFrameworkSuggests();
+    }
+    showToast('Framework saved', 'ok');
+  });
+
+  // Settings — systems
+  $('add-system-btn').addEventListener('click', () => {
+    const form = $('add-system-form');
+    form.style.display = form.style.display === 'none' ? 'flex' : 'none';
+  });
+  $('save-system-btn').addEventListener('click', () => {
+    const name = $('new-sys-name').value.trim();
+    if (!name) return;
+    const color = $('new-sys-color').value;
+    const newSys = {
+      id: 'sys_' + Date.now(),
+      name,
+      status: 'active',
+      color,
+      pages: []
+    };
+    state.systems.push(newSys);
+    send('SAVE_SETTINGS', { settings: { sys: state.systems } });
+    $('new-sys-name').value = '';
+    $('add-system-form').style.display = 'none';
+    renderSystemsList();
+    populateSystemFilter();
+    showToast('System added', 'ok');
+  });
+
+  // Settings — badge
+  document.querySelectorAll('.badge-pos-btn').forEach(btn => {
+    btn.addEventListener('click', () => {
+      document.querySelectorAll('.badge-pos-btn').forEach(b => b.classList.remove('active'));
+      btn.classList.add('active');
+      state.badgePosition = btn.dataset.pos;
+    });
+  });
+  $('badge-margin').addEventListener('change', () => {
+    state.badgeMargin = parseInt($('badge-margin').value) || 32;
+  });
+  // Single badge action — label is "Place badge" or "Update badge" depending on state.hasBadge.
+  // The backend handles both create and update; the UI just drives with PLACE_BADGE.
+  $('badge-action-btn').addEventListener('click', () => {
+    $('badge-no-frame-msg').style.display = 'none';
+    send('PLACE_BADGE', { position: state.badgePosition, margin: state.badgeMargin });
+  });
+  $('remove-badge-btn').addEventListener('click', () => send('REMOVE_BADGE'));
+  $('set-cover-frame-btn').addEventListener('click', () => send('SET_COVER_FRAME'));
+
+  // Export
+  $('export-md-btn').addEventListener('click', () => send('EXPORT', { format: 'markdown' }));
+  $('export-json-btn').addEventListener('click', () => send('EXPORT', { format: 'json' }));
+
+  // Revisit onboarding
+  $('revisit-ob-btn').addEventListener('click', () => {
+    closeSettings();
+    showOnboarding(1);
+  });
+
+  // Advanced — allow local annotations for external library components
+  const allowExtEl = $('s-allow-external');
+  if (allowExtEl) {
+    allowExtEl.addEventListener('change', () => {
+      const val = allowExtEl.checked;
+      if (!state.settings) state.settings = {};
+      state.settings.allowExternalAnnotation = val;
+      send('SAVE_SETTINGS', { settings: { allowExternalAnnotation: val } });
+      // Re-evaluate selection immediately so the panel reflects the new setting
+      send('GET_SELECTION');
+    });
+  }
+
+  // External — "Learn more" link opens canon documentation URL
+  const learnLink = $('external-learn-link');
+  if (learnLink) {
+    learnLink.addEventListener('click', (e) => {
+      e.preventDefault();
+      send('OPEN_EXTERNAL', { url: 'https://www.figma.com/community/plugin/[pending]' });
+    });
+  }
+
+  // Reset
+  $('reset-btn').addEventListener('click', () => {
+    $('reset-confirm').style.display = 'flex';
+    $('reset-btn').style.display = 'none';
+  });
+  $('reset-cancel-btn').addEventListener('click', () => {
+    $('reset-confirm').style.display = 'none';
+    $('reset-btn').style.display = '';
+    $('reset-confirm-input').value = '';
+    $('reset-confirm-btn').disabled = true;
+  });
+  $('reset-confirm-input').addEventListener('input', (e) => {
+    $('reset-confirm-btn').disabled = e.target.value !== 'RESET';
+  });
+  $('reset-confirm-btn').addEventListener('click', () => send('RESET_ALL'));
+}
+
+// ── Settings drawer ───────────────────────────────────────────────────────────
+function openSettings() {
+  $('settings-drawer').classList.add('open');
+  syncSettingsDrawer();
+}
+function closeSettings() {
+  $('settings-drawer').classList.remove('open');
+  $('reset-confirm').style.display = 'none';
+  $('reset-btn').style.display = '';
+  $('reset-confirm-input').value = '';
+  $('reset-confirm-btn').disabled = true;
+}
+// Update the badge action button label and "No badge placed yet" prompt.
+// "Place badge" → no badge in file. "Update badge" → badge already placed, click moves/redraws it.
+function updateBadgeActionBtn() {
+  const btn = $('badge-action-btn');
+  if (!btn) return;
+  btn.textContent = state.hasBadge ? 'Update badge' : 'Place badge';
+  const notPlacedMsg = $('badge-not-placed-msg');
+  if (notPlacedMsg) notPlacedMsg.style.display = state.hasBadge ? 'none' : 'block';
+}
+
+function syncSettingsDrawer() {
+  const s = state.settings;
+  if (!s) return;
+  // Convention
+  const conv = s.conv || 'slash';
+  const convRadio = document.querySelector(`input[name="s-conv"][value="${conv}"]`);
+  if (convRadio) convRadio.checked = true;
+  $('settings-conv-custom').style.display = conv === 'custom' ? 'block' : 'none';
+  if (s.convPat) $('settings-conv-custom').value = s.convPat;
+  // Location
+  const loc = s.loc || 'adjacent';
+  const locRadio = document.querySelector(`input[name="s-loc"][value="${loc}"]`);
+  if (locRadio) locRadio.checked = true;
+  // Annotation style — theme swatch
+  const theme = s.theme || 'dark';
+  document.querySelectorAll('#settings-swatch-row .ob-swatch').forEach(sw => {
+    sw.classList.toggle('selected', sw.dataset.theme === theme);
+  });
+  const accent = s.accent || '#F5A623';
+  $('s-accent-input').value = accent;
+  $('s-accent-swatch').style.background = accent;
+  // Design framework
+  const fw = s.framework || 'none';
+  const fwRadio = document.querySelector(`input[name="s-fw"][value="${fw}"]`);
+  if (fwRadio) fwRadio.checked = true;
+  // Systems
+  renderSystemsList();
+  // Advanced
+  const allowExtEl = $('s-allow-external');
+  if (allowExtEl) allowExtEl.checked = !!s.allowExternalAnnotation;
+}
+
+function saveProviderSettings() {
+  const prov = document.querySelector('input[name="s-provider"]:checked')?.value || 'anthropic';
+  const key = $('settings-api-key').value;
+  send('SAVE_SETTINGS', { settings: { provider: prov, apiKey: key } });
+}
+
+function renderSystemsList() {
+  const list = $('sys-list');
+  list.innerHTML = '';
+  state.systems.forEach((sys, idx) => {
+    const item = document.createElement('div');
+    item.className = 'sys-item';
+    item.innerHTML = `
+      <div class="sys-dot" style="background:${sys.color}"></div>
+      <div class="sys-name">${sys.name}</div>
+      <div class="sys-status-tag">${sys.status}</div>
+      <button class="sys-remove-btn" data-idx="${idx}">✕</button>
+    `;
+    item.querySelector('.sys-remove-btn').addEventListener('click', () => {
+      state.systems.splice(idx, 1);
+      send('SAVE_SETTINGS', { settings: { sys: state.systems } });
+      renderSystemsList();
+      populateSystemFilter();
+    });
+    list.appendChild(item);
+  });
+}
+
+function populateSystemFilter() {
+  const sel = $('lib-system-filter');
+  sel.innerHTML = '<option value="">All Systems ▾</option>';
+  state.systems.filter(s => s.status === 'active').forEach(sys => {
+    const opt = document.createElement('option');
+    opt.value = sys.id;
+    opt.textContent = sys.name;
+    sel.appendChild(opt);
+  });
+}
+
+// ── Tab switching ─────────────────────────────────────────────────────────────
+function switchTab(name) {
+  state.activeTab = name;
+  document.querySelectorAll('.tab').forEach(t => t.classList.toggle('active', t.dataset.tab === name));
+  document.querySelectorAll('.tab-panel').forEach(p => p.classList.toggle('active', p.id === name + '-tab'));
+}
+
+// ── Annotate read-only ────────────────────────────────────────────────────────
+function setAnnotateReadOnly(on) {
+  $('viewer-banner').style.display = on ? 'flex' : 'none';
+  $('place-frame-btn').style.display = on ? 'none' : '';
+  $('suggest-all-btn').style.display = on ? 'none' : '';
+  // Disable rename input
+  const nameInput = $('comp-name-input');
+  if (nameInput) nameInput.disabled = on;
+  // Disable status radios
+  document.querySelectorAll('input[name="status"]').forEach(r => { r.disabled = on; });
+  // Hide suggest-name btn
+  const snb = $('suggest-name-btn');
+  if (snb) snb.style.display = on ? 'none' : '';
+}
+
+// ── Onboarding ────────────────────────────────────────────────────────────────
+function showOnboarding(step) {
+  state.obStep = step;
+  const ob = $('onboarding');
+  ob.style.display = 'flex';
+  const body = $('ob-body');
+  const footer = $('ob-footer');
+  body.innerHTML = '';
+  footer.innerHTML = '';
+
+  if (step === 1) {
+    body.innerHTML = `
+      <div class="ob-wordmark">◆ canon</div>
+      <div class="ob-title">The authoritative source for how your components should be used.</div>
+      <div class="ob-body-text">canon generates structured component documentation directly on your canvas — combining a Library view for file-wide coverage tracking with an Annotate panel for per-component authoring.</div>
+    `;
+    const skip1 = document.createElement('button');
+    skip1.className = 'btn btn-ghost';
+    skip1.textContent = 'Skip';
+    skip1.addEventListener('click', () => finishOnboarding());
+    const cta = document.createElement('button');
+    cta.className = 'btn btn-primary';
+    cta.style.flex = '1';
+    cta.textContent = 'Get started';
+    cta.addEventListener('click', () => showOnboarding(2));
+    footer.appendChild(skip1);
+    footer.appendChild(cta);
+  }
+
+  else if (step === 2) {
+    body.innerHTML = `
+      <div class="ob-step">STEP 2 OF 6 — AI PROVIDER</div>
+      <div class="ob-title">Choose an AI provider</div>
+      <div class="ob-body-text">canon uses AI to suggest documentation. Connect your own API key to enable suggestions.</div>
+      <div class="ob-radio-group">
+        <label class="ob-radio selected" id="ob-anthropic-opt">
+          <input type="radio" name="ob-prov" value="anthropic" checked />
+          <div>
+            <div class="ob-radio-label">Anthropic</div>
+            <div class="ob-radio-desc">claude-sonnet — vision-capable, best documentation quality</div>
+          </div>
+        </label>
+        <label class="ob-radio" id="ob-openai-opt">
+          <input type="radio" name="ob-prov" value="openai" />
+          <div>
+            <div class="ob-radio-label">OpenAI</div>
+            <div class="ob-radio-desc">gpt-4o — vision-capable, fast</div>
+          </div>
+        </label>
+      </div>
+      <div class="ob-key-row">
+        <input type="password" class="ob-key-input" id="ob-key-input" placeholder="Paste API key" />
+        <span class="ob-provider-link" id="ob-prov-link">Get a key at console.anthropic.com</span>
+      </div>
+      <div class="ob-note">New accounts on both platforms receive free starting credits.<br>API access is separate from Claude.ai and ChatGPT subscriptions.</div>
+      <div class="ob-note" style="border-color:transparent;background:transparent;color:var(--text-sub)">No key yet? You can add one later. Manual entry works without a key.</div>
+    `;
+    // Wire radios
+    document.querySelectorAll('input[name="ob-prov"]').forEach(r => {
+      r.addEventListener('change', () => {
+        state.obProvider = r.value;
+        document.querySelectorAll('.ob-radio').forEach(l => l.classList.remove('selected'));
+        r.closest('.ob-radio').classList.add('selected');
+        const link = $('ob-prov-link');
+        link.textContent = r.value === 'anthropic' ? 'Get a key at console.anthropic.com' : 'Get a key at platform.openai.com';
+        $('ob-key-input').value = '';
+      });
+    });
+    $('ob-prov-link').addEventListener('click', () => {
+      const url = state.obProvider === 'anthropic' ? 'https://console.anthropic.com' : 'https://platform.openai.com';
+      send('OPEN_EXTERNAL', { url });
+    });
+
+    const skip = document.createElement('button');
+    skip.className = 'btn btn-ghost';
+    skip.textContent = 'Skip';
+    skip.addEventListener('click', () => showOnboarding(3));
+    const cont = document.createElement('button');
+    cont.className = 'btn btn-primary';
+    cont.style.flex = '1';
+    cont.textContent = 'Continue';
+    cont.addEventListener('click', () => {
+      const key = $('ob-key-input') ? $('ob-key-input').value : '';
+      send('SAVE_SETTINGS', { settings: { provider: state.obProvider, apiKey: key } });
+      showOnboarding(3);
+    });
+    footer.appendChild(skip);
+    footer.appendChild(cont);
+  }
+
+  else if (step === 3) {
+    // NEW: Design Framework
+    body.innerHTML = `
+      <div class="ob-step">STEP 3 OF 6 — DESIGN FRAMEWORK</div>
+      <div class="ob-title">Which design framework does your system follow?</div>
+      <div class="ob-body-text">This helps canon write more relevant suggestions for your components.</div>
+      <div class="ob-radio-group">
+        <label class="ob-radio selected" id="ob-fw-none">
+          <input type="radio" name="ob-fw" value="none" checked />
+          <div><div class="ob-radio-label">None / Custom</div><div class="ob-radio-desc">Your own design system conventions</div></div>
+        </label>
+        <label class="ob-radio" id="ob-fw-material">
+          <input type="radio" name="ob-fw" value="material" />
+          <div><div class="ob-radio-label">Material Design</div><div class="ob-radio-desc">Google Material Design</div></div>
+        </label>
+        <label class="ob-radio" id="ob-fw-carbon">
+          <input type="radio" name="ob-fw" value="carbon" />
+          <div><div class="ob-radio-label">Carbon (IBM)</div><div class="ob-radio-desc">IBM Carbon Design System</div></div>
+        </label>
+        <label class="ob-radio" id="ob-fw-fluent">
+          <input type="radio" name="ob-fw" value="fluent" />
+          <div><div class="ob-radio-label">Fluent (Microsoft)</div><div class="ob-radio-desc">Microsoft Fluent Design System</div></div>
+        </label>
+        <label class="ob-radio" id="ob-fw-hig">
+          <input type="radio" name="ob-fw" value="hig" />
+          <div><div class="ob-radio-label">Human Interface Guidelines (Apple)</div><div class="ob-radio-desc">Apple HIG</div></div>
+        </label>
+      </div>
+    `;
+    document.querySelectorAll('input[name="ob-fw"]').forEach(r => {
+      r.addEventListener('change', () => {
+        state.obFramework = r.value;
+        document.querySelectorAll('.ob-radio').forEach(l => l.classList.remove('selected'));
+        r.closest('.ob-radio').classList.add('selected');
+      });
+    });
+
+    const skip = document.createElement('button');
+    skip.className = 'btn btn-ghost';
+    skip.textContent = 'Skip';
+    skip.addEventListener('click', () => showOnboarding(4));
+    const cont = document.createElement('button');
+    cont.className = 'btn btn-primary';
+    cont.style.flex = '1';
+    cont.textContent = 'Continue';
+    cont.addEventListener('click', () => {
+      send('SAVE_SETTINGS', { settings: { framework: state.obFramework || 'none' } });
+      showOnboarding(4);
+    });
+    footer.appendChild(skip);
+    footer.appendChild(cont);
+  }
+
+  else if (step === 4) {
+    // NEW: Annotation Style (theme + accent)
+    body.innerHTML = `
+      <div class="ob-step">STEP 4 OF 6 — ANNOTATION STYLE</div>
+      <div class="ob-title">How should annotation frames look in your file?</div>
+      <div class="ob-body-text">You can change this any time in settings.</div>
+      <div class="ob-swatch-row" id="ob-swatch-row">
+        <div class="ob-swatch selected" id="ob-swatch-dark" data-theme="dark">
+          <div class="ob-swatch-preview" style="background:#141414">
+            <div class="ob-swatch-preview-line" style="background:rgba(245,166,35,0.9)"></div>
+            <div class="ob-swatch-preview-line short" style="background:rgba(255,255,255,0.4)"></div>
+            <div class="ob-swatch-preview-line" style="background:rgba(255,255,255,0.15)"></div>
+          </div>
+          <div class="ob-swatch-label">Dark</div>
+        </div>
+        <div class="ob-swatch" id="ob-swatch-light" data-theme="light">
+          <div class="ob-swatch-preview" style="background:#ffffff;border-bottom:1px solid #e8e8e8">
+            <div class="ob-swatch-preview-line" style="background:rgba(245,166,35,0.9)"></div>
+            <div class="ob-swatch-preview-line short" style="background:rgba(9,9,9,0.4)"></div>
+            <div class="ob-swatch-preview-line" style="background:rgba(9,9,9,0.15)"></div>
+          </div>
+          <div class="ob-swatch-label">Light</div>
+        </div>
+        <div class="ob-swatch" id="ob-swatch-neutral" data-theme="neutral">
+          <div class="ob-swatch-preview" style="background:#f5f5f5">
+            <div class="ob-swatch-preview-line" style="background:rgba(245,166,35,0.9)"></div>
+            <div class="ob-swatch-preview-line short" style="background:rgba(30,30,30,0.4)"></div>
+            <div class="ob-swatch-preview-line" style="background:rgba(30,30,30,0.15)"></div>
+          </div>
+          <div class="ob-swatch-label">Neutral</div>
+        </div>
+      </div>
+      <div class="ob-accent-row" id="ob-accent-row">
+        <div class="ob-accent-row-label">Custom accent color (hex)</div>
+        <div class="ob-accent-input-row">
+          <div class="ob-accent-swatch" id="ob-accent-swatch" style="background:#F5A623"></div>
+          <input type="text" class="ob-accent-input" id="ob-accent-input" placeholder="#F5A623" value="#F5A623" maxlength="7" />
+        </div>
+      </div>
+    `;
+
+    // Track state locally in step — CANON DECISION: use state.obTheme / state.obAccent
+    state.obTheme = 'dark';
+    state.obAccent = '#F5A623';
+
+    // Show accent row immediately (spec: "Only visible after user selects any swatch" — first swatch is pre-selected)
+    $('ob-accent-row').style.display = 'block';
+
+    // Swatch click handlers
+    document.querySelectorAll('.ob-swatch').forEach(sw => {
+      sw.addEventListener('click', () => {
+        document.querySelectorAll('.ob-swatch').forEach(s => s.classList.remove('selected'));
+        sw.classList.add('selected');
+        state.obTheme = sw.dataset.theme;
+        $('ob-accent-row').style.display = 'block';
+      });
+    });
+
+    // Accent input handler — validate hex and update preview swatch
+    $('ob-accent-input').addEventListener('input', (e) => {
+      const val = e.target.value;
+      if (/^#[0-9a-fA-F]{6}$/.test(val)) {
+        state.obAccent = val;
+        $('ob-accent-swatch').style.background = val;
+      }
+    });
+
+    const skip = document.createElement('button');
+    skip.className = 'btn btn-ghost';
+    skip.textContent = 'Skip';
+    skip.addEventListener('click', () => showOnboarding(5));
+    const cont = document.createElement('button');
+    cont.className = 'btn btn-primary';
+    cont.style.flex = '1';
+    cont.textContent = 'Continue';
+    cont.addEventListener('click', () => {
+      const accentVal = $('ob-accent-input') ? $('ob-accent-input').value : '#F5A623';
+      const accent = /^#[0-9a-fA-F]{6}$/.test(accentVal) ? accentVal : '#F5A623';
+      send('SAVE_SETTINGS', { settings: { theme: state.obTheme || 'dark', accent } });
+      showOnboarding(5);
+    });
+    footer.appendChild(skip);
+    footer.appendChild(cont);
+  }
+
+  else if (step === 5) {
+    // OLD step 3: Naming Convention — renumbered to 5
+    body.innerHTML = `
+      <div class="ob-step">STEP 5 OF 6 — NAMING CONVENTION</div>
+      <div class="ob-title">Set your naming convention</div>
+      <div class="ob-body-text">canon uses this to validate component names and flag non-compliant names for renaming.</div>
+      <div class="ob-radio-group">
+        <label class="ob-radio selected" id="ob-conv-slash">
+          <input type="radio" name="ob-conv" value="slash" checked />
+          <div><div class="ob-radio-label">Slash separated</div><div class="ob-radio-desc">Button/Primary/Default</div></div>
+        </label>
+        <label class="ob-radio" id="ob-conv-kebab">
+          <input type="radio" name="ob-conv" value="kebab" />
+          <div><div class="ob-radio-label">Kebab case</div><div class="ob-radio-desc">button-primary-default</div></div>
+        </label>
+        <label class="ob-radio" id="ob-conv-camel">
+          <input type="radio" name="ob-conv" value="camel" />
+          <div><div class="ob-radio-label">Camel case</div><div class="ob-radio-desc">ButtonPrimaryDefault</div></div>
+        </label>
+        <label class="ob-radio" id="ob-conv-custom">
+          <input type="radio" name="ob-conv" value="custom" />
+          <div><div class="ob-radio-label">Custom</div><div class="ob-radio-desc">Define your own pattern</div></div>
+        </label>
+      </div>
+      <input type="text" class="ob-custom-pattern-input" id="ob-custom-pat" placeholder="e.g. Button_Primary" />
+    `;
+    document.querySelectorAll('input[name="ob-conv"]').forEach(r => {
+      r.addEventListener('change', () => {
+        state.obConvention = r.value;
+        document.querySelectorAll('.ob-radio').forEach(l => l.classList.remove('selected'));
+        r.closest('.ob-radio').classList.add('selected');
+        const customInput = $('ob-custom-pat');
+        if (customInput) customInput.style.display = r.value === 'custom' ? 'block' : 'none';
+      });
+    });
+
+    const skip = document.createElement('button');
+    skip.className = 'btn btn-ghost';
+    skip.textContent = 'Skip';
+    skip.addEventListener('click', () => showOnboarding(6));
+    const cont = document.createElement('button');
+    cont.className = 'btn btn-primary';
+    cont.style.flex = '1';
+    cont.textContent = 'Continue';
+    cont.addEventListener('click', () => {
+      const patInput = $('ob-custom-pat');
+      const pat = patInput ? patInput.value : '';
+      send('SAVE_SETTINGS', { settings: { conv: state.obConvention, convPat: pat } });
+      showOnboarding(6);
+    });
+    footer.appendChild(skip);
+    footer.appendChild(cont);
+  }
+
+  else if (step === 6) {
+    // OLD step 4: Annotation Location — renumbered to 6
+    body.innerHTML = `
+      <div class="ob-step">STEP 6 OF 6 — ANNOTATION LOCATION</div>
+      <div class="ob-title">Where should annotations live?</div>
+      <div class="ob-radio-group">
+        <label class="ob-radio selected" id="ob-loc-adj">
+          <input type="radio" name="ob-loc" value="adjacent" checked />
+          <div>
+            <div class="ob-radio-label">Adjacent to components on canvas</div>
+            <div class="ob-radio-desc">Annotation frames are placed directly next to each component with a connector line. Best for single-page component files.</div>
+          </div>
+        </label>
+        <label class="ob-radio" id="ob-loc-page">
+          <input type="radio" name="ob-loc" value="page" />
+          <div>
+            <div class="ob-radio-label">Dedicated _canon documentation page</div>
+            <div class="ob-radio-desc">All annotations collected on a separate _canon page. Keeps component pages clean. Best for large files.</div>
+          </div>
+        </label>
+      </div>
+    `;
+    document.querySelectorAll('input[name="ob-loc"]').forEach(r => {
+      r.addEventListener('change', () => {
+        state.obLocation = r.value;
+        document.querySelectorAll('.ob-radio').forEach(l => l.classList.remove('selected'));
+        r.closest('.ob-radio').classList.add('selected');
+      });
+    });
+
+    const skip = document.createElement('button');
+    skip.className = 'btn btn-ghost';
+    skip.textContent = 'Do this later';
+    skip.addEventListener('click', () => finishOnboarding());
+    const fin = document.createElement('button');
+    fin.className = 'btn btn-primary';
+    fin.style.flex = '1';
+    fin.textContent = 'Finish setup';
+    fin.addEventListener('click', () => {
+      send('SAVE_SETTINGS', { settings: { loc: state.obLocation, setup: true } });
+      finishOnboarding();
+    });
+    footer.appendChild(skip);
+    footer.appendChild(fin);
+  }
+}
+
+function finishOnboarding() {
+  $('onboarding').style.display = 'none';
+  send('SAVE_SETTINGS', { settings: { setup: true } });
+  send('GET_SELECTION');
+}
+
+// ── Toast ─────────────────────────────────────────────────────────────────────
+let toastTimer = null;
+function showToast(msg, type) {
+  let toast = $('toast');
+  if (!toast) {
+    toast = document.createElement('div');
+    toast.id = 'toast';
+    toast.style.cssText = `
+      position:fixed; bottom:16px; left:50%; transform:translateX(-50%);
+      background:var(--surface); border:1px solid var(--border);
+      border-radius:var(--radius); padding:7px 12px;
+      font-size:11px; color:var(--text); white-space:nowrap;
+      z-index:200; pointer-events:none; opacity:0;
+      transition:opacity 0.2s;
+    `;
+    document.body.appendChild(toast);
+  }
+  toast.textContent = msg;
+  if (type === 'error') toast.style.borderColor = 'var(--red-text)';
+  else toast.style.borderColor = 'var(--border)';
+  toast.style.opacity = '1';
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { toast.style.opacity = '0'; }, 2500);
+}
+
+function showError(msg) {
+  showToast('⚠ ' + msg, 'error');
+}
+
+// ── Utilities ─────────────────────────────────────────────────────────────────
+function $(id) { return document.getElementById(id); }
+
+// ── Init ──────────────────────────────────────────────────────────────────────
+boot();
+</script>
+</body>
+</html>
