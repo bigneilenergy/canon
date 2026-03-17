@@ -2004,11 +2004,10 @@ async function performScan(force) {
 async function writeScanCache(index) {
   const CHUNK_LIMIT = 90000; // safely under the 100kB pluginData per-entry limit
 
-  // Always use lite items (drop name/pageName) to minimise per-item bytes
+  // Drop raw name (redundant with dn + csn) but keep pageName for display in the library view
   const liteItems = index.items.map(function(i) {
     var r = Object.assign({}, i);
     delete r.name;
-    delete r.pageName;
     return r;
   });
 
