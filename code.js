@@ -1,0 +1,3606 @@
+// canon — Figma Plugin
+// Runs in the Figma plugin sandbox (no DOM access, only Figma Plugin API)
+// Stack: Vanilla JS · No TypeScript · No build tools
+// CANON DECISION: Kept existing plugin ID from manifest rather than placeholder "canon-plugin"
+// CANON DECISION: manifest api stays "1.0.0" — Figma's api field is manifest format version,
+//   not a feature gate. findAllAsync and slots API are available regardless of this value.
+
+const CANON_COMMUNITY_URL = 'https://www.figma.com/community/plugin/[pending]';
+// Replace [pending] with real ID after Community submission
+
+// ── Storage key constants (10 keys — updated Phase 17) ───────────────────────
+// figma.root pluginData:    'canonSettings'  'canonScan'
+// master component:         'canon'
+// annotation frame:         'canon-src-key'  'canon-src-id'  'canon-frame-meta'
+// connector node:           'canon-conn'
+// cover frame:              'canon-cover'
+// section container frame:  'canon-section'  (value: 'true')
+// figma.clientStorage:      'canonProvider'  'canonApiKey'
+//
+// canon-frame-meta (added Phase 17): JSON blob on every annotation frame storing the
+// settings active at write time: { theme, framework, loc, conv }
+// Used by syncSettings() to detect drift and apply per-setting sync behaviors.
+
+// ── Settings defaults ─────────────────────────────────────────────────────────
+const DEFAULT_SETTINGS = {
+  conv: 'slash',
+  loc: 'adjacent',
+  sys: [],
+  badge: { pos: 'bot-right', margin: 32 },
+  theme: 'dark',         // 'dark' | 'light' | 'neutral' — default: 'dark'
+  framework: 'none',     // 'material'|'carbon'|'fluent'|'hig'|'none' — default: 'none'
+  badgesEnabled: true,   // page badge placement on/off; default on
+  allowExternalAnnotation: false, // opt-in: annotate external library components locally
+  // 'accent' only stored when user sets a custom value
+};
+
+// ── Shared color utility ───────────────────────────────────────────────────────
+function hexToRgbNorm(hex) {
+  const h = hex.replace('#', '');
+  return {
+    r: parseInt(h.slice(0, 2), 16) / 255,
+    g: parseInt(h.slice(2, 4), 16) / 255,
+    b: parseInt(h.slice(4, 6), 16) / 255,
+  };
+}
+
+// ── Component name display transformation ─────────────────────────────────────
+// Converts raw Figma property strings like "Style=Primary, Type=Text + Icon, Size=Large"
+// into clean display names like "Primary/Text + Icon/Large" using the active convention.
+// Non-KV names (e.g. "Button") pass through unchanged.
+function convDelimiter(settings) {
+  const conv = (settings && settings.conv) || 'slash';
+  const map = { slash: '/', dot: '.', dash: '-', camel: '/' };
+  return map[conv] !== undefined ? map[conv] : '/';
+}
+
+function displayName(rawName, settings) {
+  if (!rawName) return rawName;
+  const parts = rawName.split(', ');
+  // All parts must match key=value (use only first '=' as split point to handle '=' in values)
+  const allKV = parts.every(function(p) { return /^[^=]+=.+/.test(p); });
+  if (!allKV) return rawName;
+  const values = parts.map(function(p) {
+    const idx = p.indexOf('=');
+    return p.slice(idx + 1);
+  });
+  return values.join(convDelimiter(settings));
+}
+
+// Returns the section container name for a component.
+// Uses the first slash-delimited segment of the component set name (or component name for
+// standalone components). Components with no slash go into a section named "Other".
+function deriveSectionName(master) {
+  // Step 1: check component name for a slash — first segment is the section name
+  const slash = master.name.indexOf('/');
+  if (slash !== -1) return master.name.slice(0, slash);
+
+  // Step 2: walk up the tree to find the nearest COMPONENT_SET ancestor
+  let node = master.parent;
+  while (node && node.type !== 'PAGE' && node.type !== 'DOCUMENT') {
+    if (node.type === 'COMPONENT_SET') return node.name;
+    node = node.parent;
+  }
+
+  // Step 3: no slash, no COMPONENT_SET parent — fall back
+  return 'Other';
+}
+
+// ── Theme resolver ─────────────────────────────────────────────────────────────
+function resolveTheme(settings) {
+  const accent = settings.accent || '#F5A623';
+  const accentRgb = hexToRgbNorm(accent);
+  const themes = {
+    dark: {
+      bgBase:        { r: 0.078, g: 0.078, b: 0.078 },
+      bgCard:        { r: 0.122, g: 0.122, b: 0.122 },
+      bgDivider:     { r: 0.165, g: 0.165, b: 0.165 },
+      textPrimary:   { r: 1, g: 1, b: 1, a: 0.90 },
+      textSecondary: { r: 1, g: 1, b: 1, a: 0.40 },
+      borderDefault: { r: 1, g: 1, b: 1, a: 0.08 },
+    },
+    light: {
+      bgBase:        { r: 1, g: 1, b: 1 },
+      bgCard:        { r: 0.965, g: 0.965, b: 0.965 },
+      bgDivider:     { r: 0.902, g: 0.902, b: 0.902 },
+      textPrimary:   { r: 0.09, g: 0.09, b: 0.09, a: 0.90 },
+      textSecondary: { r: 0.09, g: 0.09, b: 0.09, a: 0.45 },
+      borderDefault: { r: 0, g: 0, b: 0, a: 0.08 },
+    },
+    neutral: {
+      bgBase:        { r: 0.961, g: 0.961, b: 0.961 },
+      bgCard:        { r: 0.922, g: 0.922, b: 0.922 },
+      bgDivider:     { r: 0.871, g: 0.871, b: 0.871 },
+      textPrimary:   { r: 0.12, g: 0.12, b: 0.12, a: 0.90 },
+      textSecondary: { r: 0.12, g: 0.12, b: 0.12, a: 0.45 },
+      borderDefault: { r: 0, g: 0, b: 0, a: 0.07 },
+    },
+  };
+  const base = themes[settings.theme] || themes.dark;
+  return Object.assign({}, base, {
+    accent: accentRgb,
+    accentSubtle: Object.assign({}, accentRgb, { a: 0.10 }),
+  });
+}
+
+// ── Scan state ────────────────────────────────────────────────────────────────
+let scanCancelled = false;
+let batchCancelled = false;
+
+// ── Font loading ──────────────────────────────────────────────────────────────
+async function loadCanonFonts() {
+  // Load each font independently — one failure must NOT prevent others from loading.
+  // Prior bug: a single try/catch block meant if Inter Medium failed, Inter Bold was
+  // never attempted, leaving it unloaded. Text nodes then threw on fontName assignment,
+  // producing a solid dark empty rectangle on canvas.
+  const fonts = [
+    { family: 'Inter', style: 'Regular' },
+    { family: 'Inter', style: 'Medium' },
+    { family: 'Inter', style: 'Bold' },
+    { family: 'Roboto', style: 'Regular' },
+    { family: 'Roboto', style: 'Medium' },
+    { family: 'Roboto', style: 'Bold' },
+  ];
+  for (const font of fonts) {
+    try { await figma.loadFontAsync(font); } catch (e) { /* unavailable in this context */ }
+  }
+}
+
+// ── canonSettings read/write ──────────────────────────────────────────────────
+function readSettings() {
+  const raw = figma.root.getPluginData('canonSettings');
+  if (!raw) return Object.assign({}, DEFAULT_SETTINGS);
+  try {
+    const parsed = JSON.parse(raw);
+    return Object.assign({}, DEFAULT_SETTINGS, parsed);
+  } catch (e) {
+    return Object.assign({}, DEFAULT_SETTINGS);
+  }
+}
+
+function writeSettings(updates) {
+  const current = readSettings();
+  const merged = deepMerge(current, updates);
+  // Clean badge: remove empty nodeId
+  if (merged.badge && !merged.badge.nodeId) delete merged.badge.nodeId;
+  figma.root.setPluginData('canonSettings', JSON.stringify(merged));
+}
+
+function deepMerge(target, source) {
+  const result = Object.assign({}, target);
+  for (const key of Object.keys(source)) {
+    if (source[key] !== null && typeof source[key] === 'object' && !Array.isArray(source[key])) {
+      result[key] = deepMerge(target[key] || {}, source[key]);
+    } else {
+      result[key] = source[key];
+    }
+  }
+  return result;
+}
+
+// ── Per-component canon blob read/write ───────────────────────────────────────
+function readCanon(node) {
+  const raw = node.getPluginData('canon');
+  return raw ? JSON.parse(raw) : {};
+}
+
+function writeCanon(node, updates) {
+  const current = readCanon(node);
+  const merged = Object.assign({}, current, updates);
+  // Strip empty strings, empty arrays, null, undefined
+  const clean = {};
+  for (const [k, v] of Object.entries(merged)) {
+    if (v === '' || v === null || v === undefined) continue;
+    if (Array.isArray(v) && v.length === 0) continue;
+    clean[k] = v;
+  }
+  node.setPluginData('canon', JSON.stringify(clean));
+}
+
+// Completely erase all canon data from a node (used only by reset)
+function clearCanon(node) {
+  node.setPluginData('canon', '');
+}
+
+// ── Canon-owned node detection ────────────────────────────────────────────────
+// Returns true if this node was created BY Canon (badge, annotation frame,
+// section container, connector, cover). These must never be treated as
+// documentable components regardless of their Figma node type.
+function isCanonOwnedNode(node) {
+  if (!node) return false;
+  // Name-based detection (fast, no API call)
+  if (typeof node.name === 'string') {
+    if (node.name.startsWith('canon-')) return true;   // canon-badge
+    if (node.name.startsWith('◆ canon')) return true;  // ◆ canon · ComponentName
+  }
+  // PluginData-based detection — survives renames, covers section containers
+  // whose names are arbitrary user-visible strings like "Navigation"
+  try {
+    if (node.getPluginData('canon-src-id')         !== '') return true;  // annotation frame
+    if (node.getPluginData('canon-frame-meta')      !== '') return true;  // annotation frame (redundant, safety)
+    if (node.getPluginData('canon-section')  === 'true')   return true;  // section container
+    if (node.getPluginData('canon-badge-coverage')  !== '') return true;  // badge frame
+    if (node.getPluginData('canon-cover')    === 'true')   return true;  // page badge cover
+    if (node.getPluginData('canon-conn')     === 'true')   return true;  // legacy connector
+  } catch (e) { /* some node types don't support getPluginData — treat as not owned */ }
+  return false;
+}
+
+// ── Per-frame setting metadata read/write ────────────────────────────────────
+// Stored under 'canon-frame-meta' on annotation frames. Records the four core
+// settings at the time the frame was last written so syncSettings() can detect drift.
+
+function readFrameMeta(frame) {
+  try {
+    const raw = frame.getPluginData('canon-frame-meta');
+    return raw ? JSON.parse(raw) : {};
+  } catch (e) {
+    return {}; // malformed JSON — treat as empty (no drift detection for this frame)
+  }
+}
+
+function writeFrameMeta(frame, meta) {
+  try {
+    frame.setPluginData('canon-frame-meta', JSON.stringify(meta));
+  } catch (e) { /* read-only node in some contexts — ignore */ }
+}
+
+// Build a meta object from the current settings (convenience)
+function currentFrameMeta(settings) {
+  return {
+    theme:     settings.theme     || 'dark',
+    framework: settings.framework || 'none',
+    loc:       settings.loc       || 'adjacent',
+    conv:      settings.conv      || 'slash',
+  };
+}
+
+// ── Viewer seat detection (Gap 8) ─────────────────────────────────────────────
+async function detectSeatType() {
+  try {
+    const testKey = '_canonSeatTest';
+    figma.root.setPluginData(testKey, 'test');
+    figma.root.setPluginData(testKey, '');
+    return 'editor';
+  } catch (e) {
+    return 'viewer';
+  }
+}
+
+// ── UI setup ──────────────────────────────────────────────────────────────────
+figma.showUI(__html__, { width: 320, height: 640, title: 'canon' });
+
+// ── Message handler ───────────────────────────────────────────────────────────
+figma.ui.onmessage = async (msg) => {
+  switch (msg.type) {
+    case 'INIT':                   await handleInit();                          break;
+    case 'GET_SELECTION':          await handleGetSelection();                  break;
+    case 'SAVE_FIELD':             await handleSaveField(msg);                  break;
+    case 'PLACE_FRAME':            await handlePlaceFrame();                    break;
+    case 'RUN_SCAN':               await handleRunScan();                       break;
+    case 'CANCEL_SCAN':            handleCancelScan();                          break;
+    case 'CANCEL_BATCH':           handleCancelBatch();                         break;
+    case 'RESCAN':                 await handleRescan();                        break;
+    case 'RESUME_BATCH':           await handleResumeBatch(msg);               break;
+    case 'AI_SUGGEST':             await handleAiSuggest(msg);                  break;
+    case 'AI_SUGGEST_ALL':         await handleAiSuggestAll();                  break;
+    case 'AI_SUGGEST_NAME':        await handleAiSuggestName();                 break;
+    case 'RENAME_COMPONENT':       await handleRenameComponent(msg);            break;
+    case 'SET_STATUS':             await handleSetStatus(msg);                  break;
+    case 'MARK_CURRENT':           await handleMarkCurrent();                   break;
+    case 'JUMP_TO_COMPONENT':      await handleJumpToComponent(msg);            break;
+    case 'REMOVE_ANNOTATION':      await handleRemoveAnnotation(msg);           break;
+    case 'EXPORT':                 await handleExport(msg);                     break;
+    case 'SAVE_SETTINGS':          await handleSaveSettings(msg);               break;
+    case 'RESET_ALL':              await handleResetAll();                      break;
+    case 'OPEN_EXTERNAL':          if (msg.url) figma.openExternal(msg.url);   break;
+    case 'SET_COVER_FRAME':        await handleSetCoverFrame();                 break;
+    case 'PLACE_BADGE':            await handlePlaceBadge(msg);                break;
+    case 'PREVIEW_BADGE':          await handlePreviewBadge(msg);              break;
+    case 'CONFIRM_BADGE':          await handleConfirmBadge();                  break;
+    case 'REMOVE_BADGE':           await handleRemoveBadge();                   break;
+    case 'MIGRATE_ANNOTATIONS':    await handleMigrateAnnotations();            break;
+    case 'BATCH_SUGGEST':          await handleBatchSuggest(msg);              break;
+    case 'SYNC_BADGES':            await handleSyncBadges();                   break;
+    case 'APPLY_RENAMES':          await handleApplyRenames(msg);              break;
+    default:
+      console.warn('[canon] Unknown message type:', msg.type);
+  }
+};
+
+// ── Selection change listener ─────────────────────────────────────────────────
+figma.on('selectionchange', async () => {
+  await handleGetSelection();
+});
+
+// ── PHASE 4: Init + onboarding logic ─────────────────────────────────────────
+
+async function handleInit() {
+  const [seatType, provider, apiKey, scanState, scanCompletedCount, scanTotalCount, scanLastIndex] = await Promise.all([
+    detectSeatType(),
+    figma.clientStorage.getAsync('canonProvider'),
+    figma.clientStorage.getAsync('canonApiKey'),
+    figma.clientStorage.getAsync('canonScanState'),
+    figma.clientStorage.getAsync('canonScanCompletedCount'),
+    figma.clientStorage.getAsync('canonScanTotalCount'),
+    figma.clientStorage.getAsync('canonScanLastIndex'),
+  ]);
+
+  const settings = readSettings();
+  const hasKey = !!(apiKey && apiKey.length > 0);
+
+  // Load scan cache
+  let scanData = readScanCache();
+
+  const partialState = scanState === 'partial'
+    ? { completed: scanCompletedCount || 0, total: scanTotalCount || 0, lastIndex: scanLastIndex != null ? scanLastIndex : -1 }
+    : null;
+
+  // Clean up any stale preview badges and deduplicate canon-badge nodes from previous sessions.
+  await removePreviewBadges();
+  await cleanupDuplicateBadges();
+
+  // Run settings sync BEFORE sending INIT_DATA so pendingRenames are included in the
+  // initial payload. The UI can surface the rename preview on first render.
+  // CONSTRAINT: this is the ONLY place automatic sync runs — no document change listeners.
+  const { pendingRenames } = await syncSettings(settings);
+
+  // Determine whether a live badge node exists so the UI shows the correct button label.
+  let hasBadge = false;
+  if (settings.badge && settings.badge.nodeId) {
+    try {
+      const badgeNode = await figma.getNodeByIdAsync(settings.badge.nodeId);
+      hasBadge = !!badgeNode;
+    } catch (e) {}
+  }
+
+  figma.ui.postMessage({
+    type: 'INIT_DATA',
+    payload: {
+      settings,
+      provider: provider || null,
+      hasKey,
+      isViewer: seatType === 'viewer',
+      scanData,
+      partialState,
+      pendingRenames, // [{frameId, currentName, proposedName}] — may be empty
+      hasBadge,       // true → show "Update badge"; false → show "Place badge"
+    },
+  });
+
+  // Badge sync runs after INIT_DATA is posted so the UI is responsive immediately
+  await syncPageBadges(settings);
+
+  // Trigger 2: plugin open → redraw file-level badge if coverage changed since last open.
+  await redrawBadgeInPlace();
+}
+
+async function handleSaveSettings(msg) {
+  const updates = msg.settings || {};
+
+  // Provider + API key go to clientStorage only — never pluginData
+  if (updates.provider !== undefined) {
+    await figma.clientStorage.setAsync('canonProvider', updates.provider);
+  }
+  if (updates.apiKey !== undefined) {
+    await figma.clientStorage.setAsync('canonApiKey', updates.apiKey);
+  }
+
+  // All other settings go into canonSettings blob
+  const settingsUpdates = Object.assign({}, updates);
+  delete settingsUpdates.provider;
+  delete settingsUpdates.apiKey;
+
+  if (Object.keys(settingsUpdates).length > 0) {
+    // Capture pre-write state to detect badgesEnabled toggle and loc change
+    const prevSettings = readSettings();
+    writeSettings(settingsUpdates);
+
+    // Handle badge opt-out toggle
+    if (settingsUpdates.badgesEnabled !== undefined) {
+      const wasEnabled = prevSettings.badgesEnabled !== false;
+      const willBeEnabled = settingsUpdates.badgesEnabled !== false;
+      if (wasEnabled && !willBeEnabled) {
+        // Turned off → remove all page badges from canvas immediately
+        await removeAllPageBadges();
+        figma.commitUndo();
+      }
+      // Turned on → badges regenerate on next syncPageBadges (plugin open or rescan)
+    }
+
+    // Auto-migrate annotations when loc changes
+    if (settingsUpdates.loc !== undefined && settingsUpdates.loc !== prevSettings.loc) {
+      figma.ui.postMessage({ type: 'SETTINGS_SAVED' });
+      await runMigration(settingsUpdates.loc);
+      return;
+    }
+  }
+
+  figma.ui.postMessage({ type: 'SETTINGS_SAVED' });
+}
+
+// ── PHASE 5: Component reading, field saving ──────────────────────────────────
+
+async function handleGetSelection() {
+  const rawSel = figma.currentPage.selection;
+
+  // Strip Canon-owned nodes (badges, annotation frames, section containers, connectors).
+  // They must never be treated as documentable components regardless of selection context.
+  const sel = (rawSel || []).filter(n => !isCanonOwnedNode(n));
+
+  if (sel.length === 0) {
+    figma.ui.postMessage({ type: 'SELECTION_EMPTY' });
+    return;
+  }
+
+  if (sel.length > 1) {
+    figma.ui.postMessage({ type: 'SELECTION_MULTIPLE', count: sel.length });
+    return;
+  }
+
+  const node = sel[0];
+
+  // Component set selected — show disambiguation
+  if (node.type === 'COMPONENT_SET') {
+    const variants = node.children
+      .filter(c => c.type === 'COMPONENT')
+      .map(c => ({ id: c.id, name: c.name }));
+    figma.ui.postMessage({
+      type: 'SELECTION_COMPONENT_SET',
+      setName: node.name,
+      variants,
+    });
+    return;
+  }
+
+  // Resolve to master component
+  let master = null;
+  if (node.type === 'COMPONENT') {
+    master = node;
+  } else if (node.type === 'INSTANCE') {
+    master = node.mainComponent;
+  }
+
+  if (!master) {
+    figma.ui.postMessage({ type: 'SELECTION_EMPTY' });
+    return;
+  }
+
+  // Detect external library component
+  let isExternal = false;
+  try {
+    // If the component is from an external library, writing pluginData will fail
+    // We detect this by checking if the component is remote
+    if (master.remote) isExternal = true;
+  } catch (e) { /* ignore */ }
+
+  const data = readCanon(master);
+
+  // Check stale — done here (Phase 6 logic)
+  const currentHash = generateComponentHash(master);
+  const storedHash = data.h;
+  let staleDetected = false;
+  let daysSince = 0;
+  if (storedHash && storedHash !== currentHash && data.ld) {
+    staleDetected = true;
+    daysSince = Math.floor((Date.now() - data.ld) / 86400000);
+    // Auto-demote ready to draft (Phase 7)
+    if (data.s === 'ready') {
+      writeCanon(master, { s: 'draft' });
+      data.s = 'draft';
+    }
+  }
+
+  // Auto-extract tokens from bound variables and styles on this component.
+  // tokExtracted = resolved semantic names for display suggestion.
+  // The saved user value (data.tok) is kept separate so manual edits persist.
+  const tokExtracted = collectTokensUsed(master);
+
+  // Collect slot info
+  const slotInfo = getSlotProperties(master);
+  const hasSlots = slotInfo && slotInfo.length > 0;
+
+  // Collect variant info
+  const variants = getVariantInfo(master);
+
+  // Auto-populate variant guide and slots if fields are empty
+  const autoVg = (!data.vg && variants.length > 0) ? buildVariantGuide(variants) : null;
+  const autoSl = (!data.sl && hasSlots) ? slotInfo.map(s => s.name).join(', ') : null;
+
+  const fields = {
+    wtu: data.wtu || '',
+    wntu: data.wntu || '',
+    vg: data.vg || autoVg || '',
+    sl: data.sl || autoSl || '',
+    a11y: data.a11y || '',
+    rel: data.rel || '',
+    con: data.con || '',
+    designRationale:  data.designRationale  || '',
+    designPrinciples: data.designPrinciples || '',
+    evolutionNotes:   data.evolutionNotes   || '',
+    tok: data.tok || [],        // user-saved tokens only — never overwrite with auto-extracted
+    ai: data.ai || [],
+  };
+
+  const isVariant = !!(master.parent && master.parent.type === 'COMPONENT_SET');
+
+  const payload = {
+    name: master.name,
+    status: data.s || 'draft',
+    fields,
+    replacedBy: data.rb || '',
+    hasSlots,
+    isExternal,
+    isVariant,
+    staleDetected,
+    daysSince,
+    nodeId: master.id,
+    tokExtracted,  // auto-detected token names — used as initial suggestion when tok is empty
+  };
+
+  figma.ui.postMessage({ type: 'SELECTION_DATA', payload });
+
+  if (staleDetected) {
+    figma.ui.postMessage({ type: 'STALE_DETECTED', daysSince });
+  }
+}
+
+async function handleSaveField(msg) {
+  const sel = figma.currentPage.selection;
+  if (!sel || sel.length === 0) return;
+
+  const node = sel[0];
+  let master = node.type === 'COMPONENT' ? node
+    : node.type === 'INSTANCE' ? node.mainComponent
+    : null;
+  if (!master) return;
+
+  const field = msg.field;
+  const value = msg.value;
+
+  // Handle AI chip clear signal
+  if (field && field.startsWith('_clearAi_')) {
+    const aiField = field.replace('_clearAi_', '');
+    const data = readCanon(master);
+    const ai = new Set(data.ai || []);
+    ai.delete(aiField);
+    writeCanon(master, { ai: ai.size > 0 ? [...ai] : undefined });
+    figma.ui.postMessage({ type: 'SAVE_CONFIRMED', field });
+    return;
+  }
+
+  // Save replaced-by
+  if (field === 'rb') {
+    writeCanon(master, { rb: value });
+    figma.ui.postMessage({ type: 'SAVE_CONFIRMED', field });
+    return;
+  }
+
+  // Tokens used — textarea value is newline-separated; store as array
+  if (field === 'tok') {
+    const tokArray = value
+      ? value.split('\n').map(function(s) { return s.trim(); }).filter(Boolean)
+      : undefined;
+    writeCanon(master, { tok: tokArray && tokArray.length > 0 ? tokArray : undefined });
+    figma.ui.postMessage({ type: 'SAVE_CONFIRMED', field });
+    return;
+  }
+
+  // Standard doc field save
+  const validFields = ['wtu', 'wntu', 'vg', 'sl', 'a11y', 'rel', 'con', 'designRationale', 'designPrinciples', 'evolutionNotes'];
+  if (validFields.includes(field)) {
+    writeCanon(master, { [field]: value || undefined });
+    figma.ui.postMessage({ type: 'SAVE_CONFIRMED', field });
+
+    // Live-update annotation frame if one exists
+    const data = readCanon(master);
+    if (data.fid) {
+      const frame = await figma.getNodeByIdAsync(data.fid);
+      if (frame && frame.type === 'FRAME') {
+        await updateAnnotationFrame(frame, master);
+      }
+    }
+  }
+}
+
+// ── Phase 6: Stale detection + hash ──────────────────────────────────────────
+
+function djb2Hash(str) {
+  let hash = 5381;
+  for (let i = 0; i < str.length; i++) {
+    hash = ((hash << 5) + hash) + str.charCodeAt(i);
+    hash = hash & hash; // 32-bit integer
+  }
+  return hash.toString();
+}
+
+function generateComponentHash(master) {
+  const input = JSON.stringify({
+    name: master.name,
+    variants: master.variantGroupProperties || {},
+    slots: getSlotProperties(master) || [],
+  });
+  return djb2Hash(input);
+}
+
+async function handleMarkCurrent() {
+  const sel = figma.currentPage.selection;
+  if (!sel || sel.length === 0) return;
+  const node = sel[0];
+  const master = node.type === 'COMPONENT' ? node
+    : node.type === 'INSTANCE' ? node.mainComponent : null;
+  if (!master) return;
+  const hash = generateComponentHash(master);
+  writeCanon(master, { h: hash, ld: Date.now() });
+}
+
+// ── Phase 7: Status management ────────────────────────────────────────────────
+
+async function handleSetStatus(msg) {
+  const sel = figma.currentPage.selection;
+  if (!sel || sel.length === 0) return;
+  const node = sel[0];
+  const master = node.type === 'COMPONENT' ? node
+    : node.type === 'INSTANCE' ? node.mainComponent : null;
+  if (!master) return;
+
+  writeCanon(master, { s: msg.status });
+
+  // Live-update status pill only — no full rebuild
+  const data = readCanon(master);
+  if (data.fid) {
+    const frame = await figma.getNodeByIdAsync(data.fid);
+    if (frame && frame.type === 'FRAME') {
+      const settings = readSettings();
+      const theme = resolveTheme(settings);
+      const status = msg.status;
+      const pillColors = {
+        draft:      { bg: theme.bgDivider,                                   text: theme.textSecondary },
+        review:     { bg: Object.assign({}, theme.accent, { a: 0.10 }),      text: theme.accent },
+        ready:      { bg: { r: 0.086, g: 0.396, b: 0.204 },                  text: { r: 0.290, g: 0.871, b: 0.502 } },
+        deprecated: { bg: { r: 0.227, g: 0.102, b: 0.102 },                  text: { r: 0.973, g: 0.443, b: 0.443 } },
+      };
+      const statusLabels = { draft: 'Draft', review: 'In Review', ready: 'Ready', deprecated: 'Deprecated' };
+      const pillColor = pillColors[status] || pillColors.draft;
+      function findStatusPill(node) {
+        if (node.name === 'status-pill') return node;
+        if ('children' in node) {
+          for (const child of node.children) {
+            const found = findStatusPill(child);
+            if (found) return found;
+          }
+        }
+        return null;
+      }
+      const pill = findStatusPill(frame);
+      if (pill) {
+        await loadCanonFonts();
+        pill.fills = [{ type: 'SOLID', color: { r: pillColor.bg.r, g: pillColor.bg.g, b: pillColor.bg.b }, opacity: pillColor.bg.a || 1 }];
+        if (pill.children && pill.children.length > 0) {
+          const pillText = pill.children[0];
+          if (pillText.type === 'TEXT') {
+            pillText.fills = [{ type: 'SOLID', color: { r: pillColor.text.r, g: pillColor.text.g, b: pillColor.text.b }, opacity: pillColor.text.a || 1 }];
+            pillText.characters = statusLabels[status] || 'Draft';
+          }
+        }
+      }
+    }
+  }
+
+  figma.ui.postMessage({ type: 'STATUS_SAVED', status: msg.status });
+
+  // Trigger 4: status change → redraw file-level badge (documented/undocumented count may change).
+  await redrawBadgeInPlace();
+}
+
+// ── Phase 8: AI integration ───────────────────────────────────────────────────
+
+async function handleAiSuggest(msg) {
+  const field = msg.field;
+  const sel = figma.currentPage.selection;
+  if (!sel || sel.length === 0) return;
+  const node = sel[0];
+  const master = node.type === 'COMPONENT' ? node
+    : node.type === 'INSTANCE' ? node.mainComponent : null;
+  if (!master) return;
+
+  const [provider, apiKey] = await Promise.all([
+    figma.clientStorage.getAsync('canonProvider'),
+    figma.clientStorage.getAsync('canonApiKey'),
+  ]);
+
+  if (!apiKey) {
+    figma.ui.postMessage({ type: 'AI_ERROR', code: 'no_key', message: 'No API key. Add one in Settings.' });
+    return;
+  }
+
+  console.log('canon AI: starting suggestion for', master.name);
+  console.log('canon AI: provider', provider || 'anthropic', 'key present:', !!apiKey);
+
+  // Guard: evolutionNotes must never be AI-generated under any circumstance
+  if (field === 'evolutionNotes') return;
+
+  const settings = readSettings();
+
+  // Guard: designPrinciples requires an active design framework
+  if (field === 'designPrinciples' && (!settings.framework || settings.framework === 'none')) {
+    figma.ui.postMessage({ type: 'AI_ERROR', code: 'no_framework', message: 'Set a design framework in Settings to suggest design principles.' });
+    return;
+  }
+
+  const payload = await buildAiPayload(master);
+  const fieldLabels = {
+    wtu: 'When to use',
+    wntu: 'When not to use',
+    vg: 'Variant decision guide',
+    sl: 'Slots documentation',
+    a11y: 'Accessibility notes',
+    rel: 'Related components',
+    con: 'Contribution notes',
+    designRationale:  'Design rationale',
+    designPrinciples: 'Design principles applied',
+  };
+  const limits = { wtu: 300, wntu: 300, vg: 500, sl: 500, a11y: 400, rel: 200, con: 400, designRationale: 600, designPrinciples: 400 };
+
+  const prompt = buildFieldPrompt(field, fieldLabels[field], payload, limits[field]);
+
+  try {
+    const result = await callAi(provider || 'anthropic', apiKey, prompt, payload.screenshot);
+    const truncated = truncateToLimit(result, limits[field]);
+
+    // Mark as AI-generated
+    const data = readCanon(master);
+    const ai = new Set(data.ai || []);
+    ai.add(field);
+    writeCanon(master, { [field]: truncated, ai: [...ai] });
+
+    figma.ui.postMessage({ type: 'AI_RESULT', field, value: truncated });
+  } catch (err) {
+    figma.ui.postMessage({ type: 'AI_ERROR', code: err.code || 'error', message: err.message });
+  }
+}
+
+async function handleAiSuggestAll() {
+  const sel = figma.currentPage.selection;
+  if (!sel || sel.length === 0) return;
+  const node = sel[0];
+  const master = node.type === 'COMPONENT' ? node
+    : node.type === 'INSTANCE' ? node.mainComponent : null;
+  if (!master) return;
+
+  const [provider, apiKey] = await Promise.all([
+    figma.clientStorage.getAsync('canonProvider'),
+    figma.clientStorage.getAsync('canonApiKey'),
+  ]);
+
+  if (!apiKey) {
+    figma.ui.postMessage({ type: 'AI_ERROR', code: 'no_key', message: 'No API key. Add one in Settings.' });
+    return;
+  }
+
+  console.log('canon AI: starting suggestion for', master.name);
+  console.log('canon AI: provider', provider || 'anthropic', 'key present:', !!apiKey);
+
+  const data = readCanon(master);
+  const settings = readSettings();
+  const payload = await buildAiPayload(master);
+  const fields = [
+    { key: 'designRationale',  label: 'Design rationale',          limit: 600 },
+    { key: 'wtu',              label: 'When to use',               limit: 300 },
+    { key: 'wntu',             label: 'When not to use',           limit: 300 },
+    { key: 'vg',               label: 'Variant decision guide',    limit: 500 },
+    { key: 'sl',               label: 'Slots',                     limit: 500 },
+    { key: 'a11y',             label: 'Accessibility notes',       limit: 400 },
+    { key: 'rel',              label: 'Related components',        limit: 200 },
+    { key: 'con',              label: 'Contribution notes',        limit: 400 },
+    // designPrinciples only when a framework is set; evolutionNotes is never AI-suggested
+    ...(settings.framework && settings.framework !== 'none'
+      ? [{ key: 'designPrinciples', label: 'Design principles applied', limit: 400 }]
+      : []),
+  ];
+
+  // Only fill empty fields
+  const emptyFields = fields.filter(f => !data[f.key]);
+  if (emptyFields.length === 0) return;
+
+  const prompt = buildSuggestAllPrompt(emptyFields, payload);
+
+  try {
+    const result = await callAi(provider || 'anthropic', apiKey, prompt, payload.screenshot);
+    const parsed = parseSuggestAllResult(result, emptyFields);
+
+    const ai = new Set(data.ai || []);
+    const updates = {};
+    for (const [field, value] of Object.entries(parsed)) {
+      const f = emptyFields.find(ef => ef.key === field);
+      const truncated = truncateToLimit(value, f ? f.limit : 500);
+      updates[field] = truncated;
+      ai.add(field);
+      figma.ui.postMessage({ type: 'AI_RESULT', field, value: truncated });
+    }
+    updates.ai = [...ai];
+    writeCanon(master, updates);
+  } catch (err) {
+    figma.ui.postMessage({ type: 'AI_ERROR', code: err.code || 'error', message: err.message });
+  }
+}
+
+async function handleAiSuggestName() {
+  const sel = figma.currentPage.selection;
+  if (!sel || sel.length === 0) return;
+  const node = sel[0];
+  const master = node.type === 'COMPONENT' ? node
+    : node.type === 'INSTANCE' ? node.mainComponent : null;
+  if (!master) return;
+
+  const isVariant = !!(master.parent && master.parent.type === 'COMPONENT_SET');
+  if (isVariant) {
+    figma.ui.postMessage({ type: 'AI_ERROR', code: 'variant', message: 'Variants cannot be renamed — name is controlled by component set properties.' });
+    return;
+  }
+
+  const [provider, apiKey] = await Promise.all([
+    figma.clientStorage.getAsync('canonProvider'),
+    figma.clientStorage.getAsync('canonApiKey'),
+  ]);
+
+  if (!apiKey) {
+    figma.ui.postMessage({ type: 'AI_ERROR', code: 'no_key', message: 'No API key. Add one in Settings.' });
+    return;
+  }
+
+  const settings = readSettings();
+  const payload = await buildAiPayload(master);
+  const convMap = { slash: 'slash-separated (e.g. Button/Primary/Default)', kebab: 'kebab-case', camel: 'CamelCase', custom: settings.convPat || 'custom' };
+  const prompt = `You are a design system naming expert. The current component name is "${master.name}". Suggest an improved name following the ${convMap[settings.conv || 'slash']} naming convention. Respond with ONLY the suggested name, no explanation.`;
+
+  try {
+    const result = await callAi(provider || 'anthropic', apiKey, prompt, payload.screenshot);
+    figma.ui.postMessage({ type: 'AI_NAME_RESULT', suggestedName: result.trim() });
+  } catch (err) {
+    figma.ui.postMessage({ type: 'AI_ERROR', code: err.code || 'error', message: err.message });
+  }
+}
+
+async function buildAiPayload(master) {
+  const data = readCanon(master);
+  const settings = readSettings();
+
+  // Get top 2 levels of layer names
+  function getTopLayerNames(node, depth = 0) {
+    if (depth >= 2) return [];
+    const names = [];
+    if ('children' in node) {
+      for (const child of node.children) {
+        names.push(child.name);
+        if (depth < 1) names.push(...getTopLayerNames(child, depth + 1));
+      }
+    }
+    return names.slice(0, 20);
+  }
+
+  // Screenshot — disabled while debugging text-only requests
+  let screenshot = null;
+  // try {
+  //   const bytes = await master.exportAsync({ format: 'PNG', constraint: { type: 'SCALE', value: 1 } });
+  //   screenshot = figma.base64Encode(bytes);
+  // } catch (e) { /* skip if export fails */ }
+
+  return {
+    componentName: master.name,
+    description: master.description || '',
+    variantProperties: master.variantGroupProperties || {},
+    layerNames: getTopLayerNames(master),
+    slotProperties: getSlotProperties(master) || [],
+    existingDocumentation: {
+      designRationale:  data.designRationale  || '',
+      wtu:  data.wtu  || '',
+      wntu: data.wntu || '',
+      vg:   data.vg   || '',
+      sl:   data.sl   || '',
+      designPrinciples: data.designPrinciples || '',
+      a11y: data.a11y || '',
+      con:  data.con  || '',
+      rel:  data.rel  || '',
+    },
+    framework: settings.framework || 'none',
+    screenshot,
+  };
+}
+
+function buildFieldPrompt(field, label, payload, limit) {
+  const frameworkLabels = {
+    material: 'Google Material Design',
+    carbon:   'IBM Carbon Design System',
+    fluent:   'Microsoft Fluent Design System',
+    hig:      'Apple Human Interface Guidelines',
+  };
+  const frameworkLine = payload.framework !== 'none'
+    ? `This component belongs to a design system following ${frameworkLabels[payload.framework]} conventions.\n\n`
+    : '';
+  const ctx = JSON.stringify({
+    name: payload.componentName,
+    description: payload.description,
+    variants: payload.variantProperties,
+    layers: payload.layerNames,
+    existing: payload.existingDocumentation,
+  });
+  return `${frameworkLine}You are a design system documentation expert. Write the "${label}" documentation field for the Figma component named "${payload.componentName}". Keep it concise, practical, and under ${limit} characters. Return only the documentation text, no labels or explanation.\n\nComponent context: ${ctx}`;
+}
+
+function buildSuggestAllPrompt(fields, payload) {
+  const frameworkLabels = {
+    material: 'Google Material Design',
+    carbon:   'IBM Carbon Design System',
+    fluent:   'Microsoft Fluent Design System',
+    hig:      'Apple Human Interface Guidelines',
+  };
+  const frameworkLine = payload.framework !== 'none'
+    ? `This component belongs to a design system following ${frameworkLabels[payload.framework]} conventions.\n\n`
+    : '';
+  const ctx = JSON.stringify({
+    name: payload.componentName,
+    description: payload.description,
+    variants: payload.variantProperties,
+    layers: payload.layerNames,
+  });
+  const fieldList = fields.map(f => `- ${f.key}: ${f.label} (max ${f.limit} chars)`).join('\n');
+  return `${frameworkLine}You are a design system documentation expert. Fill the following documentation fields for the Figma component named "${payload.componentName}".\n\nFields to fill:\n${fieldList}\n\nReturn a JSON object with field keys as keys and documentation text as values. Only include the requested fields.\n\nComponent context: ${ctx}`;
+}
+
+function parseSuggestAllResult(result, fields) {
+  try {
+    // Extract JSON from response (may have markdown fencing)
+    const match = result.match(/\{[\s\S]*\}/);
+    if (match) return JSON.parse(match[0]);
+  } catch (e) { /* fall through */ }
+  // If parsing fails, return empty
+  return {};
+}
+
+async function callAi(provider, apiKey, prompt, screenshot) {
+  let endpoint, headers, body;
+
+  if (provider === 'anthropic') {
+    endpoint = 'https://canon-proxy.nlaguinaldo.workers.dev/anthropic';
+    headers = {
+      'Content-Type': 'application/json',
+      'x-api-key': apiKey,
+      'anthropic-version': '2023-06-01',
+    };
+    const content = [];
+    if (screenshot) {
+      content.push({ type: 'image', source: { type: 'base64', media_type: 'image/png', data: screenshot } });
+    }
+    content.push({ type: 'text', text: prompt });
+    body = JSON.stringify({
+      model: 'claude-sonnet-4-6',
+      max_tokens: 1024,
+      messages: [{ role: 'user', content }],
+    });
+  } else {
+    endpoint = 'https://canon-proxy.nlaguinaldo.workers.dev/openai';
+    headers = {
+      'Content-Type': 'application/json',
+      'Authorization': 'Bearer ' + apiKey,
+    };
+    const content = [];
+    if (screenshot) {
+      content.push({ type: 'image_url', image_url: { url: 'data:image/png;base64,' + screenshot } });
+    }
+    content.push({ type: 'text', text: prompt });
+    body = JSON.stringify({
+      model: 'gpt-4o',
+      max_tokens: 1024,
+      messages: [{ role: 'user', content }],
+    });
+  }
+
+  console.log('canon AI: fetch starting');
+  const response = await fetch(endpoint, { method: 'POST', headers, body });
+  console.log('canon AI: fetch response status', response.status);
+
+  if (!response.ok) {
+    const errText = await response.text();
+    if (response.status === 401) {
+      const err = new Error('API key invalid. Update your key in Settings.');
+      err.code = 'invalid_key';
+      throw err;
+    }
+    if (response.status === 429) {
+      const err = new Error('Rate limit reached. Try again in a moment.');
+      err.code = 'rate_limit';
+      throw err;
+    }
+    const err = new Error('Suggestion failed (' + response.status + '). Try again.');
+    err.code = 'api_error';
+    throw err;
+  }
+
+  const json = await response.json();
+  console.log('canon AI: result received');
+
+  if (provider === 'anthropic') {
+    return json.content && json.content[0] ? json.content[0].text : '';
+  } else {
+    return json.choices && json.choices[0] ? json.choices[0].message.content : '';
+  }
+}
+
+function truncateToLimit(text, limit) {
+  if (!limit || text.length <= limit) return text;
+  const truncated = text.substring(0, limit);
+  const lastPeriod = truncated.lastIndexOf('.');
+  const lastNewline = truncated.lastIndexOf('\n');
+  const breakPoint = Math.max(lastPeriod, lastNewline);
+  return breakPoint > limit * 0.5 ? truncated.substring(0, breakPoint + 1) : truncated;
+}
+
+// ── Phase 9: Annotation frame rendering ──────────────────────────────────────
+
+async function handlePlaceFrame() {
+  const sel = figma.currentPage.selection;
+  if (!sel || sel.length === 0) return;
+  const node = sel[0];
+  const master = node.type === 'COMPONENT' ? node
+    : node.type === 'INSTANCE' ? node.mainComponent : null;
+  if (!master) return;
+
+  await loadCanonFonts();
+  const settings = readSettings();
+  // Resolve the outermost meaningful reference node for placement and viewport.
+  // In adjacent mode the annotation frame is positioned relative to this node,
+  // not to the raw selected variant. In page mode position is irrelevant but ref
+  // is still used for the scroll call (which only fires on adjacent mode anyway).
+  const placementRef = resolvePlacementRef(master);
+
+  const data = readCanon(master);
+
+  // Check for existing annotation frame
+  let existingFrame = null;
+  if (data.fid) {
+    existingFrame = await figma.getNodeByIdAsync(data.fid);
+    if (!existingFrame) {
+      // Frame was deleted — clear and recreate
+      writeCanon(master, { fid: undefined });
+    }
+  }
+
+  if (existingFrame && existingFrame.type === 'FRAME') {
+    // Update existing frame — re-applies current theme, preserves all content
+    await updateAnnotationFrame(existingFrame, master);
+    // Write frame meta with ALL current settings — clears any framework flag on next sync
+    // because meta.framework will now match settings.framework
+    writeFrameMeta(existingFrame, currentFrameMeta(settings));
+    // Remove any framework flag immediately (user just re-annotated with current settings)
+    removeFrameworkFlag(existingFrame);
+    // Refresh page badge: recreates if deleted, repositions if moved, recolors if accent changed
+    if (settings.loc === 'page') {
+      await placePageBadge(master, settings);
+    }
+    await refreshBadgeIfExists();
+    // Zoom to both reference node and annotation frame in adjacent mode so the user
+    // can see the relationship; in page mode only the frame is on the current page.
+    if (settings.loc === 'page') {
+      figma.viewport.scrollAndZoomIntoView([existingFrame]);
+    } else {
+      figma.viewport.scrollAndZoomIntoView([placementRef, existingFrame]);
+    }
+    figma.ui.postMessage({ type: 'FRAME_PLACED', frameId: existingFrame.id });
+    return;
+  }
+
+  // Build new frame
+  // figma.createFrame() inside buildAnnotationFrame places the frame on the canvas
+  // immediately. If build throws mid-way, that partial frame becomes an orphan.
+  // We track the page's frame count before build so we can remove any orphan on failure.
+  const sourcePage = figma.currentPage;
+  const preFrameIds = new Set(sourcePage.children.map(n => n.id));
+  let frame;
+  try {
+    frame = await buildAnnotationFrame(master, settings);
+  } catch (buildErr) {
+    console.error('[canon] buildAnnotationFrame failed:', buildErr && buildErr.message);
+    // Remove any orphan frames created during the failed build
+    for (const child of sourcePage.children) {
+      if (!preFrameIds.has(child.id)) {
+        try { child.remove(); } catch (e) {}
+      }
+    }
+    figma.ui.postMessage({ type: 'PLACE_ERROR', error: 'Could not build annotation frame. Check that fonts are available.' });
+    return;
+  }
+
+  await placeFrameInSection(frame, master, settings);
+  if (settings.loc === 'page') {
+    await placePageBadge(master, settings);
+  }
+
+  // Store bidirectional link
+  writeCanon(master, {
+    fid: frame.id,
+    ld: Date.now(),
+    h: generateComponentHash(master),
+  });
+  frame.setPluginData('canon-src-key', master.key || '');
+  frame.setPluginData('canon-src-id', master.id);
+
+  // Write frame meta so syncSettings can detect future setting drift
+  writeFrameMeta(frame, currentFrameMeta(settings));
+
+  figma.commitUndo();
+  // Zoom to both reference node and annotation frame in adjacent mode so the user
+  // can see the relationship; in page mode only the frame is on the current page.
+  if (settings.loc === 'page') {
+    figma.viewport.scrollAndZoomIntoView([frame]);
+  } else {
+    figma.viewport.scrollAndZoomIntoView([placementRef, frame]);
+  }
+  figma.ui.postMessage({ type: 'FRAME_PLACED', frameId: frame.id });
+
+  // Update badge if exists
+  await refreshBadgeIfExists();
+}
+
+async function buildAnnotationFrame(master, settings) {
+  const theme = resolveTheme(settings);
+  const data = readCanon(master);
+
+  const frame = figma.createFrame();
+  frame.name = '◆ canon · ' + displayName(master.name, settings);
+  frame.resize(360, 100); // will be auto-sized
+  frame.fills = [{ type: 'SOLID', color: { r: theme.bgBase.r, g: theme.bgBase.g, b: theme.bgBase.b } }];
+  frame.cornerRadius = 8;
+  frame.strokeWeight = 1;
+  frame.strokeAlign = 'INSIDE';
+  frame.strokes = [{ type: 'SOLID', color: { r: theme.borderDefault.r, g: theme.borderDefault.g, b: theme.borderDefault.b }, opacity: theme.borderDefault.a || 1 }];
+  frame.layoutMode = 'VERTICAL';
+  frame.primaryAxisSizingMode = 'AUTO';
+  frame.counterAxisSizingMode = 'FIXED';
+  frame.clipsContent = false;
+  frame.itemSpacing = 0;
+  frame.paddingTop = 0;
+  frame.paddingBottom = 0;
+  frame.paddingLeft = 0;
+  frame.paddingRight = 0;
+
+  // Helper: set child to fill parent width — MUST be called AFTER appendChild.
+  // layoutSizingHorizontal is a child-in-parent layout property; Figma silently
+  // ignores it if the node has no auto-layout parent at the time of assignment.
+  function fillWidth(child) {
+    try { child.layoutSizingHorizontal = 'FILL'; } catch (e) {}
+  }
+
+  // Header — append first, then FILL
+  const header = await buildFrameHeader(master, data, theme, settings);
+  frame.appendChild(header);
+  fillWidth(header);
+
+  // Divider — append first, then FILL
+  const div0 = buildDivider(theme);
+  frame.appendChild(div0);
+  fillWidth(div0);
+
+  // Fields
+  const fieldDefs = [
+    { key: 'designRationale',  label: 'DESIGN RATIONALE' },
+    { key: 'wtu',              label: 'WHEN TO USE' },
+    { key: 'wntu',             label: 'WHEN NOT TO USE' },
+    { key: 'vg',               label: 'VARIANT DECISION GUIDE' },
+    { key: 'sl',               label: 'SLOTS' },
+    { key: 'designPrinciples', label: 'DESIGN PRINCIPLES APPLIED' },
+    { key: 'a11y',             label: 'ACCESSIBILITY NOTES' },
+    { key: 'con',              label: 'CONTRIBUTION NOTES' },
+    { key: 'evolutionNotes',   label: 'EVOLUTION NOTES' },
+    { key: 'rel',              label: 'RELATED COMPONENTS' },
+    { key: 'tok',              label: 'TOKENS USED' },
+  ];
+
+  for (const fd of fieldDefs) {
+    let value = data[fd.key];
+    if (fd.key === 'tok' && (!value || value.length === 0)) continue;
+    if (!value || (Array.isArray(value) && value.length === 0)) continue;
+    const displayValue = Array.isArray(value) ? value.join(', ') : value;
+    const section = await buildFieldSection(fd.label, displayValue, theme);
+    frame.appendChild(section);
+    fillWidth(section);
+    const divN = buildDivider(theme);
+    frame.appendChild(divN);
+    fillWidth(divN);
+  }
+
+  // Footer — append first, then FILL
+  const footer = await buildFrameFooter(master, data, theme);
+  frame.appendChild(footer);
+  fillWidth(footer);
+
+  // Edit note — muted informational text below footer, outside footer structure
+  const editNoteWrap = figma.createFrame();
+  editNoteWrap.name = 'edit-note';
+  editNoteWrap.resize(360, 10);
+  editNoteWrap.layoutMode = 'VERTICAL';
+  editNoteWrap.primaryAxisSizingMode = 'AUTO';
+  editNoteWrap.counterAxisSizingMode = 'FIXED';
+  editNoteWrap.clipsContent = false;
+  editNoteWrap.fills = [];
+  editNoteWrap.paddingTop = 6;
+  editNoteWrap.paddingBottom = 6;
+  editNoteWrap.paddingLeft = 16;
+  editNoteWrap.paddingRight = 16;
+
+  const editNoteText = figma.createText();
+  editNoteText.fontSize = 8;
+  editNoteText.fontName = { family: 'Inter', style: 'Regular' };
+  editNoteText.fills = [{ type: 'SOLID', color: { r: theme.textPrimary.r, g: theme.textPrimary.g, b: theme.textPrimary.b }, opacity: (theme.borderDefault.a || 0.08) * 1.5 }];
+  editNoteText.characters = 'Edit documentation in the canon plugin.';
+  editNoteWrap.appendChild(editNoteText);
+  try { editNoteText.layoutSizingHorizontal = 'FILL'; } catch (e) {}
+  editNoteText.textAutoResize = 'HEIGHT';
+  editNoteText.locked = true;
+
+  frame.appendChild(editNoteWrap);
+  fillWidth(editNoteWrap);
+  editNoteWrap.locked = true;
+
+  // Outer annotation frame is locked. The canvas frame is rendered output only —
+  // all edits must go through the canon plugin panel to avoid silent data loss.
+  frame.locked = true;
+  return frame;
+}
+
+async function buildFrameHeader(master, data, theme, settings) {
+  const status = data.s || 'draft';
+  const container = figma.createFrame();
+  container.name = 'header';
+  // resize() BEFORE layoutMode — safe. Establishes width=360 so FILL children have a
+  // defined parent width to fill against. After layoutMode is set, primaryAxisSizingMode='AUTO'
+  // makes the frame auto-height. DO NOT call resize() after primaryAxisSizingMode='AUTO' —
+  // Figma resets both axes to FIXED, killing auto height.
+  container.resize(360, 100);
+  container.layoutMode = 'VERTICAL';
+  container.primaryAxisSizingMode = 'AUTO';
+  container.counterAxisSizingMode = 'FIXED';
+  container.clipsContent = false;
+  container.fills = [];
+  container.paddingTop = 16;
+  container.paddingBottom = 12;
+  container.paddingLeft = 16;
+  container.paddingRight = 16;
+  container.itemSpacing = 4;
+
+  // Top row: wordmark + system tag + status pill
+  const topRow = figma.createFrame();
+  topRow.name = 'top-row';
+  topRow.layoutMode = 'HORIZONTAL';
+  topRow.primaryAxisSizingMode = 'AUTO';
+  topRow.counterAxisSizingMode = 'AUTO';
+  topRow.fills = [];
+  topRow.itemSpacing = 8;
+  topRow.counterAxisAlignItems = 'CENTER';
+
+  // wordmark — fixed brand label, must HUG not FILL
+  const wordmark = figma.createText();
+  wordmark.fontSize = 11;
+  wordmark.fontName = { family: 'Inter', style: 'Bold' };
+  wordmark.fills = [{ type: 'SOLID', color: { r: theme.accent.r, g: theme.accent.g, b: theme.accent.b } }];
+  wordmark.characters = '◆ canon';
+  topRow.appendChild(wordmark);
+  try { wordmark.layoutSizingHorizontal = 'HUG'; } catch (e) {}
+  wordmark.textAutoResize = 'WIDTH_AND_HEIGHT';
+  wordmark.locked = true;
+
+  // System tag — append first, then layout props
+  const sys = getSystemForComponent(master);
+  if (sys) {
+    const sysTag = figma.createText();
+    sysTag.fontSize = 9;
+    sysTag.fontName = { family: 'Inter', style: 'Regular' };
+    sysTag.fills = [{ type: 'SOLID', color: hexToRgb(sys.color) }];
+    sysTag.characters = sys.name;
+    topRow.appendChild(sysTag);
+    try { sysTag.layoutSizingHorizontal = 'FILL'; } catch (e) {}
+    sysTag.textAutoResize = 'HEIGHT';
+    sysTag.locked = true;
+  }
+
+  // Status pill
+  const pillColors = {
+    draft:      { bg: theme.bgDivider,                                          text: theme.textSecondary },
+    review:     { bg: Object.assign({}, theme.accent, { a: 0.10 }),              text: theme.accent },
+    ready:      { bg: { r: 0.086, g: 0.396, b: 0.204 },                        text: { r: 0.290, g: 0.871, b: 0.502 } },
+    deprecated: { bg: { r: 0.227, g: 0.102, b: 0.102 },                        text: { r: 0.973, g: 0.443, b: 0.443 } },
+  };
+  const pillColor = pillColors[status] || pillColors.draft;
+  const statusLabels = { draft: 'Draft', review: 'In Review', ready: 'Ready', deprecated: 'Deprecated' };
+
+  const pill = figma.createFrame();
+  pill.name = 'status-pill';
+  pill.layoutMode = 'HORIZONTAL';
+  pill.primaryAxisSizingMode = 'AUTO';
+  pill.counterAxisSizingMode = 'AUTO';
+  pill.paddingTop = 3; pill.paddingBottom = 3;
+  pill.paddingLeft = 8; pill.paddingRight = 8;
+  pill.cornerRadius = 99;
+  pill.fills = [{ type: 'SOLID', color: { r: pillColor.bg.r, g: pillColor.bg.g, b: pillColor.bg.b }, opacity: pillColor.bg.a || 1 }];
+
+  // pillText — append to pill FIRST, then layout props
+  const pillText = figma.createText();
+  pillText.fontSize = 9;
+  pillText.fontName = { family: 'Inter', style: 'Bold' };
+  pillText.fills = [{ type: 'SOLID', color: { r: pillColor.text.r, g: pillColor.text.g, b: pillColor.text.b }, opacity: pillColor.text.a || 1 }];
+  pillText.characters = statusLabels[status] || 'Draft';
+  pill.appendChild(pillText);
+  try { pillText.layoutSizingHorizontal = 'FILL'; } catch (e) {}
+  pillText.textAutoResize = 'HEIGHT';
+  pillText.locked = true;
+
+  topRow.appendChild(pill);
+  pill.locked = true;
+
+  // topRow — append to container FIRST, then FILL
+  container.appendChild(topRow);
+  try { topRow.layoutSizingHorizontal = 'FILL'; } catch (e) {}
+  topRow.locked = true;
+
+  // Local annotation flag — rendered only when the component is from an external library
+  // and the user has enabled the opt-in setting. Amber text warns all viewers that this
+  // documentation is stored locally and will not sync to the source library.
+  if (master.remote && settings && settings.allowExternalAnnotation) {
+    const localTag = figma.createText();
+    localTag.fontSize = 9;
+    localTag.fontName = { family: 'Inter', style: 'Medium' };
+    // Muted amber: #C99A2E
+    localTag.fills = [{ type: 'SOLID', color: { r: 0.788, g: 0.604, b: 0.180 } }];
+    localTag.opacity = 0.85;
+    localTag.characters = 'Local annotation';
+    container.appendChild(localTag);
+    try { localTag.layoutSizingHorizontal = 'FILL'; } catch (e) {}
+    localTag.textAutoResize = 'HEIGHT';
+    localTag.locked = true;
+  }
+
+  // Component title: "ParentName/VariantName" when master is a variant inside a COMPONENT_SET.
+  // If master is a top-level COMPONENT with no parent COMPONENT_SET, show name as-is.
+  let titleStr;
+  if (master.parent && master.parent.type === 'COMPONENT_SET') {
+    titleStr = master.parent.name + '/' + displayName(master.name, settings);
+  } else {
+    titleStr = displayName(master.name, settings);
+  }
+
+  // nameText — append to container FIRST, then layout props
+  const nameText = figma.createText();
+  nameText.fontSize = 14;
+  nameText.fontName = { family: 'Inter', style: 'Bold' };
+  nameText.fills = [{ type: 'SOLID', color: { r: theme.textPrimary.r, g: theme.textPrimary.g, b: theme.textPrimary.b }, opacity: theme.textPrimary.a || 1 }];
+  nameText.characters = titleStr;
+  container.appendChild(nameText);
+  try { nameText.layoutSizingHorizontal = 'FILL'; } catch (e) {}
+  nameText.textAutoResize = 'HEIGHT';
+  nameText.locked = true;
+
+  // Component link — navigates to the component node in the file.
+  // Uses NODE hyperlink type (in-file navigation, no fileKey required).
+  // Omitted silently if master.id is unavailable.
+  if (master.id) {
+    const linkText = figma.createText();
+    linkText.fontSize = 9;
+    linkText.fontName = { family: 'Inter', style: 'Regular' };
+    linkText.fills = [{ type: 'SOLID', color: { r: theme.textSecondary.r, g: theme.textSecondary.g, b: theme.textSecondary.b }, opacity: theme.textSecondary.a || 1 }];
+    linkText.characters = '↗ View component';
+    container.appendChild(linkText);
+    try { linkText.layoutSizingHorizontal = 'FILL'; } catch (e) {}
+    linkText.textAutoResize = 'HEIGHT';
+    try {
+      linkText.setRangeHyperlink(0, linkText.characters.length, { type: 'NODE', value: master.id });
+      linkText.setRangeTextDecoration(0, linkText.characters.length, 'UNDERLINE');
+    } catch (e) {}
+    linkText.locked = true;
+  }
+
+  // meta — append to container FIRST, then layout props
+  const meta = figma.createText();
+  const dateStr = data.ld ? new Date(data.ld).toLocaleDateString() : 'Not documented';
+  meta.fontSize = 9;
+  meta.fontName = { family: 'Inter', style: 'Regular' };
+  meta.fills = [{ type: 'SOLID', color: { r: theme.textSecondary.r, g: theme.textSecondary.g, b: theme.textSecondary.b }, opacity: theme.textSecondary.a || 1 }];
+  meta.characters = 'Last documented ' + dateStr;
+  container.appendChild(meta);
+  try { meta.layoutSizingHorizontal = 'FILL'; } catch (e) {}
+  meta.textAutoResize = 'HEIGHT';
+  meta.locked = true;
+
+  container.locked = true;
+  return container;
+}
+
+async function buildFieldSection(label, value, theme) {
+  const section = figma.createFrame();
+  section.name = label;
+  // resize() BEFORE layoutMode — establishes width=360 so FILL text children have a real width.
+  section.resize(360, 100);
+  section.layoutMode = 'VERTICAL';
+  section.primaryAxisSizingMode = 'AUTO';
+  section.counterAxisSizingMode = 'FIXED';
+  section.clipsContent = false;
+  section.fills = [];
+  section.paddingTop = 12;
+  section.paddingBottom = 12;
+  section.paddingLeft = 16;
+  section.paddingRight = 16;
+  section.itemSpacing = 6;
+
+  // labelText — append FIRST, then set layout props
+  const labelText = figma.createText();
+  labelText.fontSize = 9;
+  labelText.fontName = { family: 'Inter', style: 'Bold' };
+  labelText.letterSpacing = { value: 6, unit: 'PERCENT' };
+  labelText.fills = [{ type: 'SOLID', color: { r: theme.textSecondary.r, g: theme.textSecondary.g, b: theme.textSecondary.b }, opacity: theme.textSecondary.a || 1 }];
+  labelText.characters = label;
+  section.appendChild(labelText);
+  try { labelText.layoutSizingHorizontal = 'FILL'; } catch (e) {}
+  labelText.textAutoResize = 'HEIGHT';
+  labelText.locked = true;
+
+  // bodyText — append FIRST, then set layout props
+  const bodyText = figma.createText();
+  bodyText.fontSize = 11;
+  bodyText.fontName = { family: 'Inter', style: 'Regular' };
+  bodyText.fills = [{ type: 'SOLID', color: { r: theme.textPrimary.r, g: theme.textPrimary.g, b: theme.textPrimary.b }, opacity: theme.textPrimary.a || 1 }];
+  bodyText.characters = value;
+  section.appendChild(bodyText);
+  try { bodyText.layoutSizingHorizontal = 'FILL'; } catch (e) {}
+  bodyText.textAutoResize = 'HEIGHT';
+  bodyText.locked = true;
+
+  section.locked = true;
+  return section;
+}
+
+async function buildFrameFooter(master, data, theme) {
+  const footer = figma.createFrame();
+  footer.name = 'footer';
+  footer.layoutMode = 'HORIZONTAL';
+  footer.primaryAxisSizingMode = 'AUTO';
+  // AUTO on counter axis = hug height to tallest child (correct for a row of short text)
+  footer.counterAxisSizingMode = 'AUTO';
+  // DO NOT call resize() — resets primaryAxisSizingMode to FIXED on HORIZONTAL frame.
+  footer.clipsContent = false;
+  footer.fills = [{ type: 'SOLID', color: { r: theme.bgCard.r, g: theme.bgCard.g, b: theme.bgCard.b } }];
+  footer.paddingTop = 8; footer.paddingBottom = 8;
+  footer.paddingLeft = 16; footer.paddingRight = 16;
+  footer.itemSpacing = 8;
+  footer.counterAxisAlignItems = 'CENTER';
+
+  // wordmark — fixed inline brand label, must HUG not FILL
+  const wordmark = figma.createText();
+  wordmark.fontSize = 9;
+  wordmark.fontName = { family: 'Inter', style: 'Bold' };
+  wordmark.fills = [{ type: 'SOLID', color: { r: theme.accent.r, g: theme.accent.g, b: theme.accent.b } }];
+  wordmark.characters = '◆ canon';
+  footer.appendChild(wordmark);
+  try { wordmark.layoutSizingHorizontal = 'HUG'; } catch (e) {}
+  wordmark.textAutoResize = 'WIDTH_AND_HEIGHT';
+  wordmark.locked = true;
+
+  // sep — fixed inline element, must HUG not FILL
+  const dimOpacity = (theme.borderDefault.a || 0.08) * 2.5;
+  const sep = figma.createText();
+  sep.fontSize = 9;
+  sep.fontName = { family: 'Inter', style: 'Regular' };
+  sep.fills = [{ type: 'SOLID', color: { r: theme.textPrimary.r, g: theme.textPrimary.g, b: theme.textPrimary.b }, opacity: dimOpacity }];
+  sep.characters = '·';
+  footer.appendChild(sep);
+  try { sep.layoutSizingHorizontal = 'HUG'; } catch (e) {}
+  sep.textAutoResize = 'WIDTH_AND_HEIGHT';
+  sep.locked = true;
+
+  // urlText — fixed inline element, must HUG not FILL
+  const urlText = figma.createText();
+  urlText.fontSize = 9;
+  urlText.fontName = { family: 'Inter', style: 'Regular' };
+  urlText.fills = [{ type: 'SOLID', color: { r: theme.textPrimary.r, g: theme.textPrimary.g, b: theme.textPrimary.b }, opacity: dimOpacity }];
+  urlText.characters = CANON_COMMUNITY_URL;
+  footer.appendChild(urlText);
+  try { urlText.layoutSizingHorizontal = 'HUG'; } catch (e) {}
+  urlText.textAutoResize = 'WIDTH_AND_HEIGHT';
+  urlText.locked = true;
+
+  // footerV — vertical wrapper; resize BEFORE layoutMode to establish width
+  const footerV = figma.createFrame();
+  footerV.name = 'footer-v';
+  footerV.resize(360, 100);
+  footerV.layoutMode = 'VERTICAL';
+  footerV.primaryAxisSizingMode = 'AUTO';
+  footerV.counterAxisSizingMode = 'FIXED';
+  footerV.clipsContent = false;
+  footerV.fills = [{ type: 'SOLID', color: { r: theme.bgCard.r, g: theme.bgCard.g, b: theme.bgCard.b } }];
+  footerV.paddingTop = 8; footerV.paddingBottom = 8;
+  footerV.paddingLeft = 16; footerV.paddingRight = 16;
+  footerV.itemSpacing = 4;
+
+  // footer row into footerV — reset its own padding/fill, then append FIRST, then FILL
+  footer.paddingTop = 0; footer.paddingBottom = 0;
+  footer.paddingLeft = 0; footer.paddingRight = 0;
+  footer.fills = [];
+  footerV.appendChild(footer);
+  try { footer.layoutSizingHorizontal = 'FILL'; } catch (e) {}
+  footer.locked = true;
+
+  // branchNote — append to footerV FIRST, then layout props
+  const branchNote = figma.createText();
+  branchNote.fontSize = 7;
+  branchNote.fontName = { family: 'Inter', style: 'Regular' };
+  branchNote.fills = [{ type: 'SOLID', color: { r: theme.textPrimary.r, g: theme.textPrimary.g, b: theme.textPrimary.b }, opacity: (theme.borderDefault.a || 0.08) * 1.5 }];
+  branchNote.characters = 'Note: annotations from branches follow Figma\'s standard merge behavior.';
+  footerV.appendChild(branchNote);
+  try { branchNote.layoutSizingHorizontal = 'FILL'; } catch (e) {}
+  branchNote.textAutoResize = 'HEIGHT';
+  branchNote.locked = true;
+
+  footerV.locked = true;
+  return footerV;
+}
+
+function buildDivider(theme) {
+  // Wrap in frame for layout compatibility
+  const wrapper = figma.createFrame();
+  wrapper.name = 'divider';
+  wrapper.resize(360, 1);
+  wrapper.fills = [{ type: 'SOLID', color: { r: theme.borderDefault.r, g: theme.borderDefault.g, b: theme.borderDefault.b }, opacity: theme.borderDefault.a || 1 }];
+  wrapper.locked = true;
+  return wrapper;
+}
+
+// Resolves the correct reference node for same-page annotation placement.
+// Uses the outermost meaningful boundary: a COMPONENT_SET ancestor if one exists
+// and is not too large, otherwise the topmost frame that is a direct page child.
+//
+// Walk order:
+//   1. Climb from master toward the page root.
+//   2. If a COMPONENT_SET is encountered, use it — it encompasses all variants.
+//   3. Exception: if that COMPONENT_SET's height exceeds 2000px it is so large that
+//      placing 32px below it would push the annotation far from the selected variant
+//      (e.g. a massive token/icon set). Fall back to master's own bounds instead.
+//   4. If no COMPONENT_SET exists, stop when the current node's parent is the page;
+//      that node is the topmost frame and is the correct visual boundary.
+function resolvePlacementRef(master) {
+  let node = master;
+  while (node.parent && node.parent.type !== 'PAGE' && node.parent.type !== 'DOCUMENT') {
+    node = node.parent;
+    if (node.type === 'COMPONENT_SET') {
+      const bounds = node.absoluteBoundingBox;
+      if (bounds && bounds.height > 2000) return master;
+      return node;
+    }
+  }
+  // node is now the topmost frame that is a direct child of the page,
+  // or master itself if master was already page-level.
+  return node;
+}
+
+// Places frame 96px below ref node, left-aligned with ref node.
+// Uses absoluteBoundingBox so nesting depth and parent transforms are irrelevant.
+// Called to position section containers for both same-page and dedicated page modes.
+function placeFrameAdjacent(frame, ref) {
+  const bounds = ref.absoluteBoundingBox;
+  if (!bounds) {
+    frame.x = 0; frame.y = 0;
+    return;
+  }
+  frame.x = bounds.x;
+  frame.y = bounds.y + bounds.height + 96;
+}
+
+// ── Section container helpers ─────────────────────────────────────────────────
+// Canon sections group annotation frames by component family on their target page.
+// A section is a VERTICAL auto-layout frame identified by canon-section='true' pluginData.
+
+// Repositions all section containers on a page horizontally with 64px gaps.
+// Must be called after any section is created or any frame is moved into a section.
+function arrangeSectionsHorizontally(page) {
+  const sections = page.children.filter(
+    n => n.type === 'FRAME' && n.getPluginData('canon-section') === 'true'
+  );
+  let xOffset = 0;
+  for (const section of sections) {
+    section.x = xOffset;
+    section.y = 0;
+    xOffset += section.width + 64;
+  }
+}
+
+// Finds an existing section container on page by sectionName, or creates one.
+// Caller must have fonts loaded before calling (uses Inter Medium for label text).
+async function findOrCreateSectionContainer(page, sectionName) {
+  // Search existing children first — avoids duplicate sections
+  for (const child of page.children) {
+    if (child.type === 'FRAME' &&
+        child.getPluginData('canon-section') === 'true' &&
+        child.name === sectionName) {
+      return child;
+    }
+  }
+  // Switch to target page so figma.createFrame() places on the correct page
+  if (figma.currentPage !== page) {
+    await figma.setCurrentPageAsync(page);
+  }
+  const section = figma.createFrame();
+  section.name = sectionName;
+  section.layoutMode = 'VERTICAL';
+  section.primaryAxisSizingMode = 'AUTO';
+  section.counterAxisSizingMode = 'AUTO';
+  section.itemSpacing = 32;
+  section.clipsContent = false;
+  // Dark unified surface so label and annotation frames read on any canvas background
+  section.fills = [{ type: 'SOLID', color: { r: 0.102, g: 0.102, b: 0.102 } }]; // #1A1A1A
+  section.paddingTop = 32;
+  section.paddingBottom = 32;
+  section.paddingLeft = 32;
+  section.paddingRight = 32;
+  section.cornerRadius = 12;
+  section.setPluginData('canon-section', 'true');
+
+  // Section label — white at 40% opacity, small regular weight, all-caps with slight tracking
+  const label = figma.createText();
+  label.fontSize = 11;
+  label.fontName = { family: 'Inter', style: 'Regular' };
+  label.fills = [{ type: 'SOLID', color: { r: 1, g: 1, b: 1 } }];
+  label.opacity = 0.4;
+  label.letterSpacing = { value: 0.5, unit: 'PIXELS' };
+  label.characters = sectionName.toUpperCase();
+  section.appendChild(label);
+  // HUG both axes — label must not span full width (would look like a container bar)
+  try { label.layoutSizingHorizontal = 'HUG'; } catch (e) {}
+  label.textAutoResize = 'WIDTH_AND_HEIGHT';
+  label.locked = true;
+
+  // Lock the section container so users cannot accidentally move or resize it.
+  section.locked = true;
+  return section;
+}
+
+// Returns the HORIZONTAL annotation row frame inside a section container,
+// creating it if it doesn't exist yet. Annotation frames are appended to this
+// row (not directly to the section) so they sit side by side horizontally.
+function getOrCreateSectionRow(section) {
+  for (const child of section.children) {
+    if (child.type === 'FRAME' && child.name === 'canon-row') return child;
+  }
+  const row = figma.createFrame();
+  row.name = 'canon-row';
+  row.layoutMode = 'HORIZONTAL';
+  row.primaryAxisSizingMode = 'AUTO';
+  row.counterAxisSizingMode = 'AUTO';
+  row.counterAxisAlignItems = 'MIN'; // top-align frames of differing heights
+  row.itemSpacing = 32;
+  row.clipsContent = false;
+  row.fills = [];
+  section.appendChild(row);
+  // Both axes HUG — row expands rightward as frames are added, and the VERTICAL
+  // section container expands downward to fit the row's natural height.
+  try { row.layoutSizingHorizontal = 'HUG'; } catch (e) {}
+  try { row.layoutSizingVertical = 'HUG'; } catch (e) {}
+  return row;
+}
+
+// Places an annotation frame for the given master component.
+// Mode 'adjacent' (same page): frame sits directly on the component's own page,
+//   32px below the component, left-aligned — always uses absoluteBoundingBox.
+// Mode 'page' (dedicated): frame is appended to a named section container on
+//   the _canon page; position is determined by section auto-layout.
+async function placeFrameInSection(frame, master, settings) {
+  const loc = (settings && settings.loc) || 'adjacent';
+
+  if (loc === 'adjacent') {
+    // Same-page mode — group annotation frames inside a section container on the
+    // component's own page, just like dedicated page mode uses _canon.
+    // The section container is positioned once (when created) at 32px below the
+    // reference node. Subsequent frames are appended to the canon-row inside it.
+    // This prevents multiple frames from the same component set landing at the
+    // same absolute coordinates and stacking on top of each other.
+    const targetPage = findPageForNode(master);
+    if (!targetPage) return;
+    const ref = resolvePlacementRef(master);
+    const sectionName = deriveSectionName(master);
+    const section = await findOrCreateSectionContainer(targetPage, sectionName);
+    // Position the section only on initial creation. Detect a new section by the
+    // absence of a canon-row child — findOrCreateSectionContainer only adds a text
+    // label when creating, never a row. Do not reposition existing sections: the
+    // user may have moved them after the first placement.
+    const hasRow = section.children.some(c => c.type === 'FRAME' && c.name === 'canon-row');
+    if (!hasRow) {
+      placeFrameAdjacent(section, ref);
+    }
+    getOrCreateSectionRow(section).appendChild(frame);
+  } else {
+    // Dedicated page mode — append to named section container on _canon page.
+    // Absolute canvas position relative to the source component does not apply here.
+    const sectionName = deriveSectionName(master);
+    let canonPage = figma.root.children.find(p => p.name === '_canon');
+    if (!canonPage || canonPage.type !== 'PAGE') {
+      canonPage = figma.createPage();
+      canonPage.name = '_canon';
+    }
+    if (figma.currentPage !== canonPage) {
+      await figma.setCurrentPageAsync(canonPage);
+    }
+    const section = await findOrCreateSectionContainer(canonPage, sectionName);
+    getOrCreateSectionRow(section).appendChild(frame);
+    arrangeSectionsHorizontally(canonPage);
+  }
+}
+
+// Legacy entry point retained for any callers expecting the old grid-based placement.
+// All new placements use placeFrameInSection directly.
+async function placeFrameOnDocPage(frame, master, settings) {
+  await placeFrameInSection(frame, master, settings);
+  await placePageBadge(master, settings);
+  await redrawBadgeInPlace();
+}
+
+async function placePageBadge(master, settings) {
+  // Respect opt-out: if badges are disabled globally, do nothing
+  const s = settings || readSettings();
+  if (s.badgesEnabled === false) return;
+
+  // Remove old badge if exists (handles stale ref gracefully)
+  const data = readCanon(master);
+  if (data.pbid) {
+    const old = await figma.getNodeByIdAsync(data.pbid);
+    if (old) old.remove();
+  }
+
+  // ── Step 1: resolve masterPage and targetFrame BEFORE any page switch ─────────
+  // This must happen first so we know which page to switch to before creating nodes.
+  // figma.createFrame() always places on figma.currentPage — if we're on _canon when
+  // this runs (called from placeFrameOnDocPage), the badge would be created on _canon
+  // and a cross-page appendChild would silently fail, leaving it as a page-level sibling.
+  let masterPage = master.parent;
+  while (masterPage && masterPage.type !== 'PAGE') {
+    masterPage = masterPage.parent;
+  }
+
+  // Search for a frame named exactly "Thumbnail" on master's page
+  let targetFrame = null;
+  if (masterPage) {
+    for (const child of masterPage.children) {
+      if (child.type === 'FRAME' && child.name === 'Thumbnail') {
+        targetFrame = child;
+        break;
+      }
+    }
+  }
+
+  // No Thumbnail frame found on this page — do not place badge.
+  // The badge must only ever be placed on a frame named exactly "Thumbnail".
+  // If no such frame exists, silently skip badge placement.
+  if (!targetFrame) return;
+
+  // ── Step 2: switch to masterPage so badge is created on the same page as targetFrame
+  // Figma does not support cross-page appendChild — node and target must share a page.
+  if (masterPage && figma.currentPage !== masterPage) {
+    await figma.setCurrentPageAsync(masterPage);
+  }
+
+  // ── Step 3: load fonts and build badge — now on the correct page ───────────────
+  await loadCanonFonts();
+  const coverage = await computeCoverage();
+  const deprecated = await computeDeprecatedCount();
+  const badgeSize = computeBadgeSize(targetFrame);
+  const badge = await buildBadgeNode(coverage, deprecated, s, badgeSize);
+  // badge.parent is now masterPage — same page as targetFrame, appendChild is safe
+
+  // ── Step 4: append as last child of targetFrame (highest z-order) ─────────────
+  // badge.x and badge.y are meaningless until after appendChild because they are
+  // interpreted as local coordinates within the parent — set them via positionBadge
+  // only after the parent is established.
+  targetFrame.appendChild(badge);
+
+  // ── Step 5: position within targetFrame using corner + margin settings ─────────
+  const pos = (s.badge && s.badge.pos) || 'bot-right';
+  const margin = (s.badge && s.badge.margin) || 32;
+  positionBadge(badge, targetFrame, pos, margin);
+
+  // CANON DECISION: 'pbid' stored in canon blob key; 'pbAccent' stores accent hex at
+  // time of placement so syncPageBadges can detect when accent has changed.
+  const accentHex = s.accent || '#F5A623';
+  writeCanon(master, { pbid: badge.id, pbAccent: accentHex });
+}
+
+function createConnector(master, frame) {
+  try {
+    const connector = figma.createConnector();
+    connector.connectorStart = { endpointNodeId: master.id, magnet: 'AUTO' };
+    connector.connectorEnd = { endpointNodeId: frame.id, magnet: 'AUTO' };
+    connector.strokeWeight = 1;
+    connector.strokes = [{ type: 'SOLID', color: { r: 0.961, g: 0.651, b: 0.137 }, opacity: 0.4 }];
+    connector.setPluginData('canon-conn', 'true');
+  } catch (e) { /* connector API may not be available in all contexts */ }
+}
+
+async function updateAnnotationFrame(frame, master) {
+  await loadCanonFonts();
+  const settings = readSettings();
+  const theme = resolveTheme(settings);
+  const data = readCanon(master);
+
+  // Re-apply background and border from current theme to the outer frame
+  frame.fills = [{ type: 'SOLID', color: { r: theme.bgBase.r, g: theme.bgBase.g, b: theme.bgBase.b } }];
+  frame.strokes = [{ type: 'SOLID', color: { r: theme.borderDefault.r, g: theme.borderDefault.g, b: theme.borderDefault.b }, opacity: theme.borderDefault.a || 1 }];
+
+  // Remove all children and rebuild
+  for (const child of [...frame.children]) child.remove();
+
+  function fillW(child) {
+    try { child.layoutSizingHorizontal = 'FILL'; } catch (e) { /* ignore */ }
+    return child;
+  }
+
+  const header = await buildFrameHeader(master, data, theme, settings);
+  fillW(header);
+  frame.appendChild(header);
+  frame.appendChild(fillW(buildDivider(theme)));
+
+  const fieldDefs = [
+    { key: 'wtu', label: 'WHEN TO USE' },
+    { key: 'wntu', label: 'WHEN NOT TO USE' },
+    { key: 'vg', label: 'VARIANT DECISION GUIDE' },
+    { key: 'sl', label: 'SLOTS' },
+    { key: 'a11y', label: 'ACCESSIBILITY NOTES' },
+    { key: 'rel', label: 'RELATED COMPONENTS' },
+    { key: 'con', label: 'CONTRIBUTION NOTES' },
+    { key: 'tok', label: 'TOKENS USED' },
+  ];
+
+  for (const fd of fieldDefs) {
+    let value = data[fd.key];
+    if (!value || (Array.isArray(value) && value.length === 0)) continue;
+    const displayValue = Array.isArray(value) ? value.join(', ') : value;
+    const section = await buildFieldSection(fd.label, displayValue, theme);
+    fillW(section);
+    frame.appendChild(section);
+    frame.appendChild(fillW(buildDivider(theme)));
+  }
+
+  const footer = await buildFrameFooter(master, data, theme);
+  fillW(footer);
+  frame.appendChild(footer);
+}
+
+// ── Phase 10: Library scan ────────────────────────────────────────────────────
+
+async function handleRunScan() {
+  scanCancelled = false;
+  await performScan(false);
+}
+
+async function handleRescan() {
+  scanCancelled = false;
+  await performScan(true);
+}
+
+function handleCancelScan() {
+  scanCancelled = true;
+  figma.ui.postMessage({ type: 'SCAN_CANCELLED' });
+}
+
+function handleCancelBatch() {
+  // Sets flag; the batch loop detects it and saves partial state before posting BATCH_CANCELLED
+  batchCancelled = true;
+}
+
+async function handleResumeBatch(msg) {
+  // Check 10% threshold before resuming
+  const [savedTotal] = await Promise.all([
+    figma.clientStorage.getAsync('canonScanTotalCount'),
+  ]);
+
+  if (savedTotal != null && savedTotal > 0) {
+    const allComponents = [];
+    for (const page of figma.root.children) {
+      allComponents.push(...page.findAll(n => n.type === 'COMPONENT'));
+    }
+    const currentCount = allComponents.length;
+    const drift = Math.abs(currentCount - savedTotal) / savedTotal;
+    if (drift > 0.10) {
+      // File changed too much — discard partial state and require fresh scan
+      await figma.clientStorage.setAsync('canonScanState', '');
+      figma.ui.postMessage({ type: 'PARTIAL_STALE' });
+      return;
+    }
+  }
+
+  // Threshold ok — run batch normally; skip-logic in handleBatchSuggest handles already-documented
+  await handleBatchSuggest(msg);
+}
+
+async function performScan(force) {
+  // Check cache validity — only serve cache if it has at least 1 item
+  if (!force) {
+    const cached = readScanCache();
+    if (cached && cached.items && cached.items.length > 0) {
+      figma.ui.postMessage({ type: 'SCAN_COMPLETE', payload: cached });
+      return;
+    }
+  }
+
+  const allComponents = [];
+  for (const page of figma.root.children) {
+    var nodes = [];
+    try {
+      nodes = page.findAll(function(n) { return n.type === 'COMPONENT'; });
+    } catch (e) {
+      console.log('canon scan: page', page.name, 'scan failed', e.message);
+    }
+    console.log('canon scan: page', page.name, 'found', nodes.length, 'components');
+    allComponents.push.apply(allComponents, nodes);
+  }
+  console.log('canon scan found:', allComponents.length);
+
+  const components = allComponents;
+
+  if (scanCancelled) {
+    figma.ui.postMessage({ type: 'SCAN_CANCELLED' });
+    return;
+  }
+
+  // Build index
+  const scanItemSettings = readSettings();
+  const items = components.map(comp => {
+    const data = readCanon(comp);
+    const page = findPageForNode(comp);
+    const item = {
+      id: comp.id,
+      key: comp.key || '',
+      pg: page ? page.id : '',
+      pageName: page ? page.name : '',
+      name: comp.name,
+      dn: displayName(comp.name, scanItemSettings),
+    };
+    if (data.s) item.s = data.s;
+    if (data.fid) item.doc = true;
+    if (data.sys) item.sys = data.sys;
+    if (data.s === 'deprecated' && data.rb) {
+      // Count instances
+      item.instanceCount = 0; // Would need full traversal; skip for perf
+    }
+    // Health score
+    if (item.doc) item.score = computeHealthScore(comp, data);
+    return item;
+  });
+
+  // Detect orphaned annotation frames — must use async predicate to resolve IDs
+  const orphaned = [];
+  try {
+    // Collect all annotation frames first (sync predicate)
+    const annotationFrames = await figma.root.findAllAsync(
+      n => n.type === 'FRAME' && n.getPluginData('canon-src-id') !== ''
+    );
+    // Then check each async
+    for (const node of annotationFrames) {
+      const srcId = node.getPluginData('canon-src-id');
+      if (srcId) {
+        const linked = await figma.getNodeByIdAsync(srcId);
+        if (!linked) {
+          orphaned.push({ frameId: node.id, name: node.name.replace('◆ canon · ', '') });
+        }
+      }
+    }
+  } catch (e) { /* ignore */ }
+
+  const index = {
+    ts: Date.now(),
+    items,
+    orphaned,
+  };
+
+  await writeScanCache(index);
+
+  // A completed scan supersedes any partial batch state
+  await figma.clientStorage.setAsync('canonScanState', '');
+
+  // Run settings sync with freshly-written scan cache data.
+  // syncSettings returns pendingRenames so the UI can preview layer panel changes.
+  // CONSTRAINT: explicit user action only — no document change listeners.
+  const scanSettings = readSettings();
+  const { pendingRenames } = await syncSettings(scanSettings);
+
+  figma.ui.postMessage({ type: 'SCAN_COMPLETE', payload: Object.assign({}, index, { pendingRenames }) });
+
+  // Badge sync runs after SCAN_COMPLETE is posted
+  await syncPageBadges(scanSettings);
+
+  // Trigger 3: rescan complete → redraw file-level badge with updated coverage.
+  await redrawBadgeInPlace();
+}
+
+async function writeScanCache(index) {
+  const CHUNK_LIMIT = 90000; // safely under the 100kB pluginData per-entry limit
+
+  // Always use lite items (drop name/pageName) to minimise per-item bytes
+  const liteItems = index.items.map(function(i) {
+    var r = Object.assign({}, i);
+    delete r.name;
+    delete r.pageName;
+    return r;
+  });
+
+  // Split into chunks that each fit within CHUNK_LIMIT
+  var chunks = [];
+  var chunk = [];
+  var chunkBytes = 2; // opening + closing bracket
+  for (var ci = 0; ci < liteItems.length; ci++) {
+    var itemJson = JSON.stringify(liteItems[ci]);
+    var addBytes = itemJson.length + (chunk.length > 0 ? 1 : 0); // +1 for comma
+    if (chunk.length > 0 && chunkBytes + addBytes > CHUNK_LIMIT) {
+      chunks.push(chunk);
+      chunk = [];
+      chunkBytes = 2;
+    }
+    chunk.push(liteItems[ci]);
+    chunkBytes += addBytes;
+  }
+  if (chunk.length > 0) chunks.push(chunk);
+
+  // Read old meta before writing so we can clear any chunks that exist beyond the new count
+  var prevChunkCount = 0;
+  var rawOldMeta = figma.root.getPluginData('canonScanMeta');
+  if (rawOldMeta) {
+    try {
+      var oldMeta = JSON.parse(rawOldMeta);
+      if (oldMeta && oldMeta.chunks > 0) prevChunkCount = oldMeta.chunks;
+    } catch (e) { /* ignore — stale chunks will be handled by the safety-net loop below */ }
+  }
+
+  if (chunks.length === 1) {
+    // Single chunk — use legacy key so old plugin versions can still read it
+    figma.root.setPluginData('canonScan', JSON.stringify({ ts: index.ts, orphaned: index.orphaned || [], items: liteItems, lite: true }));
+    // Clear meta and any stale numbered chunks from a previous multi-chunk write
+    figma.root.setPluginData('canonScanMeta', '');
+    for (var i = 0; i < prevChunkCount; i++) {
+      figma.root.setPluginData('canonScan_' + i, '');
+    }
+  } else {
+    // Multi-chunk — write each chunk, then write meta as the commit sentinel
+    for (var i = 0; i < chunks.length; i++) {
+      figma.root.setPluginData('canonScan_' + i, JSON.stringify(chunks[i]));
+    }
+    // Clear any numbered chunk keys from a previous write that had MORE chunks than this one
+    for (var j = chunks.length; j < prevChunkCount; j++) {
+      figma.root.setPluginData('canonScan_' + j, '');
+    }
+    figma.root.setPluginData('canonScanMeta', JSON.stringify({
+      ts: index.ts,
+      orphaned: index.orphaned || [],
+      chunks: chunks.length,
+    }));
+    figma.root.setPluginData('canonScan', ''); // clear legacy single-entry key
+  }
+}
+
+function readScanCache() {
+  // Prefer chunked format (written for large files)
+  var rawMeta = figma.root.getPluginData('canonScanMeta');
+  if (rawMeta) {
+    try {
+      var meta = JSON.parse(rawMeta);
+      if (meta && meta.chunks > 0) {
+        var allItems = [];
+        for (var i = 0; i < meta.chunks; i++) {
+          var raw = figma.root.getPluginData('canonScan_' + i);
+          if (raw) {
+            var parsed = JSON.parse(raw);
+            allItems = allItems.concat(parsed);
+          }
+        }
+        return { ts: meta.ts, orphaned: meta.orphaned || [], items: allItems, lite: true };
+      }
+    } catch (e) { /* fall through to legacy */ }
+  }
+  // Fall back to legacy single-entry key
+  var rawScan = figma.root.getPluginData('canonScan');
+  if (rawScan) {
+    try { return JSON.parse(rawScan); } catch (e) { /* ignore */ }
+  }
+  return null;
+}
+
+function findPageForNode(node) {
+  let current = node.parent;
+  while (current) {
+    if (current.type === 'PAGE') return current;
+    current = current.parent;
+  }
+  return null;
+}
+
+// ── Phase 11: Multi-system support ───────────────────────────────────────────
+
+function getSystemForComponent(master) {
+  const data = readCanon(master);
+  if (!data.sys) return null;
+  const settings = readSettings();
+  return (settings.sys || []).find(s => s.id === data.sys) || null;
+}
+
+// ── Phase 12: Health scoring ──────────────────────────────────────────────────
+
+function computeHealthScore(master, data) {
+  let score = 0;
+  const settings = readSettings();
+
+  // 1. Name matches naming convention
+  if (checkConvention(master.name, settings.conv, settings.convPat)) score++;
+
+  // 2. All documentation fields filled
+  const docFields = ['wtu', 'wntu', 'vg', 'a11y', 'rel', 'con'];
+  const hasSlots = getSlotProperties(master).length > 0;
+  const fieldsToCheck = hasSlots ? [...docFields, 'sl'] : docFields;
+  if (fieldsToCheck.every(f => data[f] && data[f].length > 0)) score++;
+
+  // 3. No active stale flag
+  const currentHash = generateComponentHash(master);
+  if (!data.h || data.h === currentHash) score++;
+
+  // 4. Status is "Ready for Handoff"
+  if (data.s === 'ready') score++;
+
+  // 5. Slot map documented (only if component has slots)
+  if (!hasSlots || (data.sl && data.sl.length > 0)) score++;
+
+  // 6. Accessibility notes populated
+  if (data.a11y && data.a11y.length > 0) score++;
+
+  return score;
+}
+
+function checkConvention(name, conv, customPat) {
+  if (conv === 'slash')  return /^[A-Za-z0-9 ]+(?:\/[A-Za-z0-9 ]+)*$/.test(name);
+  if (conv === 'kebab')  return /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(name);
+  if (conv === 'camel')  return /^[A-Z][a-zA-Z0-9]*$/.test(name);
+  if (conv === 'custom') return customPat ? name.includes(customPat) : true;
+  return true;
+}
+
+// ── Phase 13: Thumbnail badge ─────────────────────────────────────────────────
+
+async function handlePlaceBadge(msg) {
+  const position = msg.position || 'bot-right';
+  const margin = typeof msg.margin === 'number' ? msg.margin : 32;
+
+  const settings = readSettings();
+
+  // Respect opt-out
+  if (settings.badgesEnabled === false) {
+    figma.ui.postMessage({ type: 'ERROR', message: 'Badges are disabled in Canon settings.' });
+    return;
+  }
+
+  // Find cover frame; if none found or invalid, fall back to current selection (if frame)
+  let coverFrame = await findCoverFrame();
+  if (!coverFrame) {
+    const sel = figma.currentPage.selection;
+    if (sel && sel.length > 0 && sel[0].type === 'FRAME' && isValidCoverFrame(sel[0])) {
+      coverFrame = sel[0];
+    }
+  }
+  if (!coverFrame) {
+    figma.ui.postMessage({ type: 'BADGE_NO_FRAME' });
+    return;
+  }
+
+  await loadCanonFonts();
+
+  // Nuclear cleanup: remove EVERY canon-badge node in the file before creating one.
+  // This guarantees there is never more than one, regardless of stale nodeId references
+  // or duplicates left from previous sessions.
+  try {
+    const allBadges = await figma.root.findAllAsync(
+      n => n.type === 'FRAME' && n.name === 'canon-badge'
+    );
+    for (const b of allBadges) { try { b.remove(); } catch (e) {} }
+  } catch (e) {}
+
+  const coverage = await computeCoverage();
+  const deprecated = await computeDeprecatedCount();
+  const badgeSize = computeBadgeSize(coverFrame);
+  const badge = await buildBadgeNode(coverage, deprecated, settings, badgeSize);
+
+  coverFrame.appendChild(badge);
+  positionBadge(badge, coverFrame, position, margin);
+
+  // Store coverage + size on badge node so redrawBadgeInPlace can detect changes.
+  badge.setPluginData('canon-badge-coverage', String(coverage));
+  badge.setPluginData('canon-badge-size', String(badgeSize));
+
+  writeSettings({ badge: { pos: position, margin, nodeId: badge.id } });
+
+  try { figma.setFileThumbnailNode(coverFrame.parent); } catch (e) { /* ignore if not supported */ }
+  figma.commitUndo();
+
+  figma.ui.postMessage({ type: 'BADGE_PLACED', hasBadge: true });
+}
+
+// Preview and Confirm are removed from the UX. These stubs prevent runtime errors
+// if stale messages arrive from an old UI session.
+async function handlePreviewBadge(msg) { /* no-op: preview removed */ }
+async function handleConfirmBadge()    { /* no-op: preview/confirm removed */ }
+
+async function handleRemoveBadge() {
+  const settings = readSettings();
+  // Nuclear cleanup: remove ALL canon-badge nodes, not just the stored nodeId.
+  // This handles cases where the stored ID is stale or there are duplicate nodes.
+  try {
+    const allBadges = await figma.root.findAllAsync(
+      n => n.type === 'FRAME' && n.name === 'canon-badge'
+    );
+    for (const b of allBadges) { try { b.remove(); } catch (e) {} }
+  } catch (e) {}
+  // Preserve position/margin prefs; clear nodeId
+  writeSettings({ badge: {
+    pos: (settings.badge && settings.badge.pos) || 'bot-right',
+    margin: (settings.badge && settings.badge.margin) || 32,
+  }});
+  figma.commitUndo();
+  figma.ui.postMessage({ type: 'BADGE_REMOVED', hasBadge: false });
+}
+
+// User-triggered explicit badge sync (UI button or menu action)
+// User-triggered explicit full sync (UI button or menu action).
+// Runs both settings sync (4 settings, returns pendingRenames) and badge sync.
+async function handleSyncBadges() {
+  const settings = readSettings();
+  const { pendingRenames } = await syncSettings(settings);
+  await syncPageBadges(settings);
+  await refreshBadgeIfExists(); // also sync thumbnail badge
+  figma.ui.postMessage({ type: 'SYNC_COMPLETE', pendingRenames });
+}
+
+// Remove all canon-badge nodes from the document except the one whose ID is stored in
+// settings (or, if that ID is absent/stale, the most recently created one).
+// Called on every plugin open to silently fix duplicates left by previous sessions.
+async function cleanupDuplicateBadges() {
+  try {
+    const allBadges = await figma.root.findAllAsync(
+      n => n.type === 'FRAME' && n.name === 'canon-badge'
+    );
+    if (allBadges.length <= 1) return;
+    const settings = readSettings();
+    const savedId = settings.badge && settings.badge.nodeId;
+    // Prefer to keep the badge that matches the stored nodeId; fall back to the last node
+    const keepId = savedId && allBadges.some(n => n.id === savedId)
+      ? savedId
+      : allBadges[allBadges.length - 1].id;
+    for (const b of allBadges) {
+      if (b.id !== keepId) { try { b.remove(); } catch (e) {} }
+    }
+  } catch (e) {}
+}
+
+async function removePreviewBadges() {
+  try {
+    const previews = await figma.root.findAllAsync(
+      n => n.type === 'FRAME' && n.name === 'canon-badge' && n.getPluginData('canon-cover') === 'preview'
+    );
+    previews.forEach(n => { try { n.remove(); } catch (e) { /* ignore */ } });
+  } catch (e) { /* ignore */ }
+}
+
+// A cover frame is valid only if it is visible and has meaningful content.
+// Invisible frames and empty/placeholder frames (no children, tiny area) must never
+// receive a badge — fall back to component frame in those cases.
+function isValidCoverFrame(frame) {
+  if (!frame.visible) return false;
+  // Empty placeholder: no children AND area under 100×100px
+  if (frame.children && frame.children.length === 0 && frame.width * frame.height < 10000) return false;
+  return true;
+}
+
+async function findCoverFrame() {
+  // Priority 1: explicitly tagged — skip hidden/empty, try/catch for unloaded pages
+  try {
+    const tagged = await figma.root.findAllAsync(
+      n => n.type === 'FRAME' && n.getPluginData('canon-cover') === 'true'
+    );
+    for (const f of tagged) {
+      if (isValidCoverFrame(f)) return f;
+    }
+  } catch (e) { /* page not loaded or inaccessible — skip gracefully */ }
+
+  // Priority 2: named cover/thumbnail — skip hidden/empty
+  const coverNames = ['cover', 'thumbnail', '_cover', '.cover', 'file cover'];
+  try {
+    const named = await figma.root.findAllAsync(
+      n => n.type === 'FRAME' && coverNames.includes(n.name.toLowerCase())
+    );
+    for (const f of named) {
+      if (isValidCoverFrame(f)) return f;
+    }
+  } catch (e) { /* ignore */ }
+
+  // Priority 3: largest valid frame on first page
+  try {
+    const firstPage = figma.root.children[0];
+    let found = null;
+    let maxArea = 0;
+    if (firstPage && firstPage.type === 'PAGE') {
+      for (const child of firstPage.children) {
+        if (child.type === 'FRAME' && isValidCoverFrame(child)) {
+          const area = child.width * child.height;
+          if (area > maxArea) { maxArea = area; found = child; }
+        }
+      }
+    }
+    return found;
+  } catch (e) { return null; }
+}
+
+async function handleSetCoverFrame() {
+  const sel = figma.currentPage.selection;
+  if (!sel || sel.length === 0) return;
+  const frame = sel[0];
+  if (frame.type !== 'FRAME') {
+    figma.ui.postMessage({ type: 'ERROR', message: 'Select a frame to set as cover.' });
+    return;
+  }
+  frame.setPluginData('canon-cover', 'true');
+  figma.ui.postMessage({ type: 'BADGE_PLACED' }); // reuse to signal success
+}
+
+async function computeCoverage() {
+  const scan = readScanCache();
+  if (!scan) return 0;
+  const items = scan.items || [];
+  const nonDeprecated = items.filter(i => i.s !== 'deprecated');
+  const documented = nonDeprecated.filter(i => i.doc);
+  return nonDeprecated.length > 0 ? Math.round((documented.length / nonDeprecated.length) * 100) : 0;
+}
+
+async function computeDeprecatedCount() {
+  const scan = readScanCache();
+  if (!scan) return 0;
+  return (scan.items || []).filter(i => i.s === 'deprecated').length;
+}
+
+// Reads coverage directly from component node pluginData — never from scan cache.
+// Used by badge redraw triggers so coverage is always authoritative regardless of scan state.
+async function computeCoverageFromPluginData() {
+  let all = [];
+  try { all = await figma.root.findAllAsync(n => n.type === 'COMPONENT'); } catch (e) {}
+  let total = 0, documented = 0;
+  for (const node of all) {
+    let data = {};
+    try { const raw = node.getPluginData('canon'); data = raw ? JSON.parse(raw) : {}; } catch (e) {}
+    if (data.s === 'deprecated') continue;
+    total++;
+    if (isDocumented(data)) documented++;
+  }
+  return total > 0 ? Math.round((documented / total) * 100) : 0;
+}
+
+async function computeDeprecatedCountFromPluginData() {
+  let all = [];
+  try { all = await figma.root.findAllAsync(n => n.type === 'COMPONENT'); } catch (e) {}
+  let count = 0;
+  for (const node of all) {
+    let data = {};
+    try { const raw = node.getPluginData('canon'); data = raw ? JSON.parse(raw) : {}; } catch (e) {}
+    if (data.s === 'deprecated') count++;
+  }
+  return count;
+}
+
+// Returns the pixel size for a canon-badge given its thumbnail frame.
+// Takes the shorter edge of the frame, multiplies by 8%, clamps to [64, 120].
+function computeBadgeSize(thumbnailFrame) {
+  const shorterEdge = Math.min(thumbnailFrame.width, thumbnailFrame.height);
+  const rawSize = shorterEdge * 0.08;
+  return Math.max(64, Math.min(120, rawSize));
+}
+
+// Clears all children from frame and rebuilds the badge visuals.
+// Used both by buildBadgeNode (fresh create) and redrawBadgeInPlace (in-place update).
+async function populateBadgeChildren(frame, coverage, deprecated, settings, badgeSize) {
+  // Remove all existing children
+  for (const child of [...frame.children]) {
+    try { child.remove(); } catch (e) {}
+  }
+
+  // All dimensions derived proportionally from badgeSize — no hardcoded pixel values.
+  const bs = badgeSize;
+  const cx = bs / 2;
+  const cy = bs / 2;
+  const r  = bs * 0.40;          // ring radius; diameter = 80% of bs per spec
+
+  const accentHex = (settings && settings.accent) ? settings.accent : '#F5A623';
+  const accentRgb = hexToRgbNorm(accentHex);
+
+  const isZero = coverage === 0;
+  const coverageDeg = (coverage / 100) * 360;
+
+  function tickColorRgb(c) {
+    if (c >= 80) return { r: accentRgb.r, g: accentRgb.g, b: accentRgb.b, a: 1.0 };
+    if (c >= 40) return { r: accentRgb.r, g: accentRgb.g, b: accentRgb.b, a: 0.55 };
+    return { r: 1, g: 1, b: 1, a: 0.18 };
+  }
+  function ringColorRgb(c) {
+    if (c >= 80) return { r: accentRgb.r, g: accentRgb.g, b: accentRgb.b, a: 0.22 };
+    if (c >= 40) return { r: accentRgb.r, g: accentRgb.g, b: accentRgb.b, a: 0.10 };
+    return { r: 1, g: 1, b: 1, a: 0.07 };
+  }
+
+  const tc = tickColorRgb(coverage);
+  const rc = ringColorRgb(coverage);
+
+  // Ghost ring — stroke weight: 1.5% of bs, min 1px
+  const ring = figma.createEllipse();
+  ring.resize(r * 2, r * 2);
+  ring.x = cx - r; ring.y = cy - r;
+  ring.fills = [];
+  ring.strokes = [{ type: 'SOLID', color: { r: rc.r, g: rc.g, b: rc.b }, opacity: rc.a }];
+  ring.strokeWeight = Math.max(1, bs * 0.015);
+  if (isZero) ring.dashPattern = [3, 4];
+  frame.appendChild(ring);
+
+  // Start notch at 12 o'clock — 4.1% diameter (ratio from original 3.6/88)
+  const notchR = bs * 0.0205;
+  const notch = figma.createEllipse();
+  notch.resize(notchR * 2, notchR * 2);
+  notch.x = cx - notchR; notch.y = cy - r - notchR;
+  notch.fills = [{ type: 'SOLID', color: { r: 1, g: 1, b: 1 }, opacity: 0.10 }];
+  notch.strokes = [];
+  frame.appendChild(notch);
+
+  // Tick mark — always drawn for all coverage values including 0%
+  {
+    function pointOnCircle(deg) {
+      const a = (deg - 90) * Math.PI / 180;
+      return { x: cx + r * Math.cos(a), y: cy + r * Math.sin(a) };
+    }
+    function pointOnCircleR(deg, radius) {
+      const a = (deg - 90) * Math.PI / 180;
+      return { x: cx + radius * Math.cos(a), y: cy + radius * Math.sin(a) };
+    }
+    const tip = pointOnCircle(coverageDeg);
+    const tickLength = bs * 0.20;          // tick length: 20% of bs per spec
+    const innerR    = r - tickLength;
+    const inner = pointOnCircleR(coverageDeg, innerR);
+
+    // Tick line — stroke weight: 2.8% of bs, min 1.5px per spec
+    const line = figma.createVector();
+    line.vectorNetwork = {
+      vertices: [
+        { x: tip.x,   y: tip.y   },
+        { x: inner.x, y: inner.y },
+      ],
+      segments: [{ start: 0, end: 1 }],
+      regions: [],
+    };
+    line.strokes = [{ type: 'SOLID', color: { r: tc.r, g: tc.g, b: tc.b }, opacity: tc.a }];
+    line.strokeWeight = Math.max(1.5, bs * 0.028);
+    line.strokeCap = 'ROUND';
+    line.fills = [];
+    frame.appendChild(line);
+
+    // Tick dot at tip — diameter: 5% of bs per spec
+    const tickDotR = bs * 0.025;
+    const tickDot = figma.createEllipse();
+    tickDot.resize(tickDotR * 2, tickDotR * 2);
+    tickDot.x = tip.x - tickDotR; tickDot.y = tip.y - tickDotR;
+    tickDot.fills = [{ type: 'SOLID', color: { r: tc.r, g: tc.g, b: tc.b }, opacity: tc.a }];
+    tickDot.strokes = [];
+    frame.appendChild(tickDot);
+  }
+
+  // Center content — numeric percentage + '%' unit, all proportional to bs.
+  // resize(bs, node.height) sets a fixed width → Figma auto-sizes height.
+  // Text y offsets use the original 14/88 ratio preserved at scale.
+  const numFontSize = Math.round(bs * 0.28);  // 28% of bs per spec
+  const pctFontSize = Math.round(bs * 0.14);  // 14% of bs per spec
+  const textYOff    = bs * 0.159;             // 14/88 from original spec
+
+  const numText = figma.createText();
+  numText.fontSize = numFontSize;
+  numText.fontName = { family: 'Inter', style: 'Bold' };
+  numText.textAlignHorizontal = 'CENTER';
+  numText.resize(bs, numText.height);
+  numText.x = 0; numText.y = cy - textYOff;
+  numText.fills = [{ type: 'SOLID', color: { r: 1, g: 1, b: 1 }, opacity: 0.9 }];
+  numText.characters = String(Math.round(coverage));
+  frame.appendChild(numText);
+
+  const pctText = figma.createText();
+  pctText.fontSize = pctFontSize;
+  pctText.fontName = { family: 'Inter', style: 'Regular' };
+  pctText.textAlignHorizontal = 'CENTER';
+  pctText.letterSpacing = { value: 6, unit: 'PERCENT' };
+  pctText.resize(bs, pctText.height);
+  pctText.x = 0; pctText.y = cy + textYOff;
+  pctText.fills = [{ type: 'SOLID', color: { r: accentRgb.r, g: accentRgb.g, b: accentRgb.b }, opacity: tc.a }];
+  pctText.characters = '%';
+  frame.appendChild(pctText);
+
+  // Deprecated dot badge (only if deprecated > 0) — dot diameter: 5% of bs per spec
+  if (deprecated > 0) {
+    const depDotR = bs * 0.025;
+    const depDot = figma.createEllipse();
+    depDot.resize(depDotR * 2, depDotR * 2);
+    depDot.x = bs * 0.83 - depDotR; depDot.y = bs * 0.114 - depDotR;
+    depDot.fills = [{ type: 'SOLID', color: { r: tc.r, g: tc.g, b: tc.b }, opacity: 0.22 }];
+    depDot.strokes = [];
+    frame.appendChild(depDot);
+
+    const depNum = figma.createText();
+    depNum.fontSize = Math.round(bs * 0.085);
+    depNum.fontName = { family: 'Inter', style: 'Medium' };
+    depNum.textAlignHorizontal = 'CENTER';
+    depNum.resize(depDotR * 2, depNum.height);
+    depNum.x = bs * 0.83 - depDotR; depNum.y = bs * 0.114 - depDotR;
+    depNum.fills = [{ type: 'SOLID', color: { r: tc.r, g: tc.g, b: tc.b }, opacity: 1 }];
+    depNum.characters = String(deprecated);
+    frame.appendChild(depNum);
+  }
+}
+
+async function buildBadgeNode(coverage, deprecated, settings, badgeSize) {
+  const bs = badgeSize || 88; // fallback to original 88px if caller did not provide
+  const frame = figma.createFrame();
+  frame.name = 'canon-badge';
+  frame.resize(bs, bs);
+  frame.cornerRadius = Math.round(bs * 0.08); // 8% of bs per spec
+  frame.fills = [{ type: 'SOLID', color: { r: 0.078, g: 0.078, b: 0.078 } }]; // #141414
+  frame.clipsContent = true;
+  await populateBadgeChildren(frame, coverage, deprecated, settings, bs);
+  return frame;
+}
+
+function positionBadge(badge, coverFrame, position, margin) {
+  const W = coverFrame.width;
+  const H = coverFrame.height;
+  const bW = badge.width;
+  const bH = badge.height;
+
+  const posMap = {
+    'top-left':    { x: margin, y: margin },
+    'top-center':  { x: (W - bW) / 2, y: margin },
+    'top-right':   { x: W - bW - margin, y: margin },
+    'mid-left':    { x: margin, y: (H - bH) / 2 },
+    'center':      { x: (W - bW) / 2, y: (H - bH) / 2 },
+    'mid-right':   { x: W - bW - margin, y: (H - bH) / 2 },
+    'bot-left':    { x: margin, y: H - bH - margin },
+    'bot-center':  { x: (W - bW) / 2, y: H - bH - margin },
+    'bot-right':   { x: W - bW - margin, y: H - bH - margin },
+  };
+
+  const pos = posMap[position] || posMap['bot-right'];
+  badge.x = pos.x;
+  badge.y = pos.y;
+}
+
+// ── Settings sync helpers ─────────────────────────────────────────────────────
+
+// Add (or update) a framework mismatch indicator inside an annotation frame.
+// The flag uses layoutPositioning='ABSOLUTE' so it overlays without disrupting
+// the outer auto-layout. Fonts must already be loaded before calling this.
+// Never call this to show a flag when meta is missing — only when meta.framework
+// exists AND differs from the current setting.
+function ensureFrameworkFlag(frame, oldFramework, accentHex) {
+  // Remove any existing flag first so we don't double-up
+  removeFrameworkFlag(frame);
+
+  const accent = hexToRgbNorm(accentHex || '#F5A623');
+
+  const flag = figma.createFrame();
+  flag.name = 'canon-framework-flag';
+  flag.layoutMode = 'HORIZONTAL';
+  flag.primaryAxisSizingMode = 'AUTO';
+  flag.counterAxisSizingMode = 'AUTO';
+  flag.paddingTop = 5; flag.paddingBottom = 5;
+  flag.paddingLeft = 10; flag.paddingRight = 10;
+  flag.cornerRadius = 4;
+  flag.fills = [{ type: 'SOLID', color: { r: accent.r, g: accent.g, b: accent.b }, opacity: 0.12 }];
+  flag.strokes = [{ type: 'SOLID', color: { r: accent.r, g: accent.g, b: accent.b }, opacity: 0.35 }];
+  flag.strokeWeight = 1;
+  flag.strokeAlign = 'INSIDE';
+
+  // Absolute positioning — sits in the top-right corner without displacing content
+  try { flag.layoutPositioning = 'ABSOLUTE'; } catch (e) { /* older API — proceed */ }
+  flag.x = frame.width - 8; // will be adjusted below after we know flag width
+  flag.y = 8;
+
+  const label = figma.createText();
+  const frameworkLabel = oldFramework && oldFramework !== 'none' ? oldFramework : 'no framework';
+  label.characters = '⚠ Generated under ' + frameworkLabel + ' · Re-suggest available';
+  label.fontSize = 9;
+  label.fontName = { family: 'Inter', style: 'Regular' };
+  label.fills = [{ type: 'SOLID', color: { r: accent.r, g: accent.g, b: accent.b } }];
+  label.textAutoResize = 'WIDTH_AND_HEIGHT';
+  flag.appendChild(label);
+  frame.appendChild(flag);
+
+  // Right-align: reposition after appending so we know the flag's rendered width
+  // (layoutPositioning='ABSOLUTE' nodes still participate in the frame's size calc)
+  try {
+    flag.x = frame.width - flag.width - 8;
+  } catch (e) { /* ignore — best-effort positioning */ }
+}
+
+function removeFrameworkFlag(frame) {
+  for (const child of [...frame.children]) {
+    if (child.name === 'canon-framework-flag') {
+      try { child.remove(); } catch (e) {}
+    }
+  }
+}
+
+// Move an existing annotation frame to match the new location setting.
+// Moves the EXISTING node — never deletes or recreates — so all external references
+// (connectors, other plugins, user bookmarks) remain intact. No duplicates possible.
+async function moveAnnotationFrame(frame, master, settings) {
+  const targetLoc = settings.loc || 'adjacent';
+
+  if (targetLoc === 'adjacent') {
+    const targetPage = findPageForNode(master);
+    if (!targetPage) return;
+    const ref = resolvePlacementRef(master);
+    const sectionName = deriveSectionName(master);
+    const section = await findOrCreateSectionContainer(targetPage, sectionName);
+    const hasRow = section.children.some(c => c.type === 'FRAME' && c.name === 'canon-row');
+    if (!hasRow) {
+      placeFrameAdjacent(section, ref);
+    }
+    getOrCreateSectionRow(section).appendChild(frame);
+  } else {
+    const sectionName = deriveSectionName(master);
+    let canonPage = figma.root.children.find(p => p.name === '_canon');
+    if (!canonPage || canonPage.type !== 'PAGE') {
+      canonPage = figma.createPage();
+      canonPage.name = '_canon';
+    }
+    if (figma.currentPage !== canonPage) {
+      await figma.setCurrentPageAsync(canonPage);
+    }
+    const section = await findOrCreateSectionContainer(canonPage, sectionName);
+    getOrCreateSectionRow(section).appendChild(frame);
+    arrangeSectionsHorizontally(canonPage);
+  }
+}
+
+// ── Settings sync orchestrator ────────────────────────────────────────────────
+//
+// Detects drift between per-frame metadata (stored when each frame was written)
+// and the current global settings. Applies setting-specific sync behaviors:
+//
+//   Setting 1 (framework) — adds/removes visual flag; never rewrites content
+//   Setting 2 (theme)     — rebuilds visual shell; content is always read from
+//                           readCanon(master), so human edits are fully preserved
+//   Setting 3 (loc)       — moves existing node; never deletes or recreates
+//   Setting 4 (conv)      — collects rename proposals; never auto-applies
+//
+// CONSTRAINT: Only runs on plugin open (INIT) and user-triggered rescan.
+// NEVER registers or uses figma.on('documentchange').
+//
+// Returns: { pendingRenames: [{frameId, currentName, proposedName}] }
+async function syncSettings(settings) {
+  if (!settings) settings = readSettings();
+
+  const scan = readScanCache();
+  if (!scan || !scan.items) return { pendingRenames: [] };
+
+  const documented = scan.items.filter(function(i) { return i.doc; });
+  if (documented.length === 0) return { pendingRenames: [] };
+
+  const pendingRenames = [];
+  const currentAccent = settings.accent || '#F5A623';
+
+  // Pre-load fonts once — required for both style rebuilds and framework flag text
+  await loadCanonFonts();
+
+  for (const item of documented) {
+    // Resolve master component — skip if inaccessible (page not loaded, deleted, etc.)
+    let master;
+    try { master = await figma.getNodeByIdAsync(item.id); } catch (e) { continue; }
+    if (!master) continue;
+
+    const data = readCanon(master);
+    if (!data.fid) continue; // component has no annotation frame
+
+    // Resolve annotation frame
+    let frame;
+    try { frame = await figma.getNodeByIdAsync(data.fid); } catch (e) { continue; }
+    if (!frame || frame.type !== 'FRAME') continue;
+
+    // Read per-frame metadata — gracefully handle missing or malformed data.
+    // If meta is empty (pre-Phase-17 frame, never written) we skip ALL sync for this
+    // frame to avoid incorrectly flagging frames that were simply created before this
+    // feature existed. Meta will be written on the next user-triggered re-annotate.
+    const meta = readFrameMeta(frame);
+    const hasMeta = (meta.theme !== undefined || meta.framework !== undefined ||
+                     meta.loc !== undefined || meta.conv !== undefined);
+    if (!hasMeta) continue;
+
+    let metaUpdated = false;
+    const appliedMeta = Object.assign({}, meta);
+
+    // ── Setting 2: Annotation style (theme) + conv display ──────────────────
+    // Rebuild visual shell when theme or naming convention changes. Content is safe —
+    // readCanon(master) is the source of truth for all text fields.
+    // Conv change updates the header component name text (displayName transformation).
+    const themeChanged = meta.theme !== undefined && meta.theme !== (settings.theme || 'dark');
+    const convChanged  = meta.conv  !== undefined && meta.conv  !== (settings.conv  || 'slash');
+    if (themeChanged || convChanged) {
+      await updateAnnotationFrame(frame, master);
+      if (themeChanged) appliedMeta.theme = settings.theme || 'dark';
+      // Update conv in meta so next sync doesn't re-rebuild the header.
+      // The layer NAME rename is still proposed via pendingRenames below.
+      if (convChanged) appliedMeta.conv = settings.conv || 'slash';
+      metaUpdated = true;
+    }
+
+    // ── Setting 1: Framework flag ────────────────────────────────────────────
+    // Must run AFTER any style rebuild because updateAnnotationFrame clears all
+    // children (which would wipe an existing flag). Add/remove after rebuild.
+    if (meta.framework !== undefined && meta.framework !== (settings.framework || 'none')) {
+      ensureFrameworkFlag(frame, meta.framework, currentAccent);
+      // Do NOT update appliedMeta.framework — flag persists until user re-annotates.
+      // The meta.framework is only updated when writeFrameMeta is called from
+      // handlePlaceFrame with current settings.
+    } else {
+      // No mismatch — remove any leftover flag (e.g. user re-annotated but flag node
+      // wasn't cleaned up due to a crash or external edit)
+      removeFrameworkFlag(frame);
+    }
+
+    // ── Setting 3: Annotation location ──────────────────────────────────────
+    // Move the existing node. No delete, no recreate, no duplicates.
+    if (meta.loc !== undefined && meta.loc !== (settings.loc || 'adjacent')) {
+      await moveAnnotationFrame(frame, master, settings);
+      appliedMeta.loc = settings.loc || 'adjacent';
+      metaUpdated = true;
+    }
+
+    // ── Setting 4: Naming convention — collect only, do not apply ───────────
+    // Surfaced to UI as pendingRenames so user can review before Canon touches the
+    // layer panel. Applied only on explicit APPLY_RENAMES message.
+    // Uses displayName so the proposed layer name matches the active convention.
+    if (convChanged) {
+      const expectedName = '◆ canon · ' + displayName(master.name, settings);
+      if (frame.name !== expectedName) {
+        pendingRenames.push({
+          frameId: frame.id,
+          currentName: frame.name,
+          proposedName: expectedName,
+        });
+      }
+      // appliedMeta.conv was already updated in the rebuild block above.
+    }
+
+    // Persist applied meta changes (only theme and loc may have changed here)
+    if (metaUpdated) {
+      writeFrameMeta(frame, appliedMeta);
+    }
+  }
+
+  return { pendingRenames };
+}
+
+// Apply user-confirmed renames to annotation frames.
+// Called only after the user has reviewed the rename preview in the UI and confirmed.
+// Updates meta.conv on each renamed frame so the next sync won't propose it again.
+async function handleApplyRenames(msg) {
+  const renames = msg.renames || []; // [{frameId, proposedName}, ...]
+  if (renames.length === 0) {
+    figma.ui.postMessage({ type: 'RENAMES_APPLIED', count: 0 });
+    return;
+  }
+
+  const settings = readSettings();
+  let applied = 0;
+
+  for (const rename of renames) {
+    if (!rename.frameId || !rename.proposedName) continue;
+
+    let frame;
+    try { frame = await figma.getNodeByIdAsync(rename.frameId); } catch (e) { continue; }
+    if (!frame || frame.type !== 'FRAME') continue;
+
+    frame.name = rename.proposedName;
+
+    // Update meta.conv so this frame is not proposed again on the next sync
+    const meta = readFrameMeta(frame);
+    writeFrameMeta(frame, Object.assign({}, meta, { conv: settings.conv || 'slash' }));
+    applied++;
+  }
+
+  if (applied > 0) figma.commitUndo();
+  figma.ui.postMessage({ type: 'RENAMES_APPLIED', count: applied });
+}
+
+// ── Badge sync helpers ────────────────────────────────────────────────────────
+
+// Remove every canon-page-badge frame from the entire document.
+// Called when badges are toggled off in settings.
+async function removeAllPageBadges() {
+  try {
+    const badges = await figma.root.findAllAsync(
+      n => n.type === 'FRAME' && n.name === 'canon-page-badge'
+    );
+    for (const b of badges) {
+      try { b.remove(); } catch (e) { /* already removed */ }
+    }
+  } catch (e) { /* document traversal failed — ignore */ }
+  // Note: we intentionally do NOT clear 'pbid' from component canon blobs.
+  // This lets syncPageBadges recreate badges when re-enabled without a full re-annotate.
+}
+
+// Sync all page badges for documented components.
+// Runs on: plugin open (INIT) and explicit rescan. NEVER on document change listener.
+// Checks three conditions per component:
+//   1. pbid is stale (node gone) → recreate badge
+//   2. component has moved since badge was placed → reposition badge
+//   3. accent color in settings changed vs pbAccent stored per-component → recreate badge
+async function syncPageBadges(settings) {
+  if (!settings) settings = readSettings();
+  // Hard stop: if badges are globally disabled, nothing to sync
+  if (settings.badgesEnabled === false) return;
+
+  const scan = readScanCache();
+  if (!scan || !scan.items) return;
+
+  // Only sync documented components (those with annotation frames placed)
+  const documented = scan.items.filter(function(i) { return i.doc; });
+  if (documented.length === 0) return;
+
+  const currentAccent = settings.accent || '#F5A623';
+
+  for (const item of documented) {
+    let node;
+    try { node = await figma.getNodeByIdAsync(item.id); } catch (e) { continue; }
+    if (!node) continue; // component deleted from file
+
+    const data = readCanon(node);
+    // If this component never had a page badge, skip — placePageBadge creates it on
+    // the next annotation. We do not speculatively create badges during sync.
+    if (!data.pbid) continue;
+
+    let badge;
+    try { badge = await figma.getNodeByIdAsync(data.pbid); } catch (e) { badge = null; }
+
+    if (!badge) {
+      // Badge node was deleted or became stale → recreate inside Thumbnail/component
+      await placePageBadge(node, settings);
+      continue;
+    }
+
+    // Check if accent color changed since badge was last placed → rebuild with new color
+    const storedAccent = data.pbAccent || '#F5A623';
+    if (storedAccent !== currentAccent) {
+      await placePageBadge(node, settings);
+    }
+  }
+
+  figma.commitUndo();
+}
+
+async function refreshBadgeIfExists() {
+  const settings = readSettings();
+  if (settings.badgesEnabled === false) return;
+
+  await loadCanonFonts();
+  const coverage = await computeCoverage();
+  const deprecated = await computeDeprecatedCount();
+  const pos = (settings.badge && settings.badge.pos) || 'bot-right';
+  const margin = (settings.badge && settings.badge.margin) || 32;
+
+  if (settings.badge && settings.badge.nodeId) {
+    const badge = await figma.getNodeByIdAsync(settings.badge.nodeId);
+
+    if (!badge) {
+      // Stale reference: badge node was deleted or Figma regenerated the thumbnail.
+      // Attempt to re-find the cover frame and re-place, rather than silently clearing.
+      const coverFrame = await findCoverFrame();
+      if (coverFrame) {
+        const newBadgeSize = computeBadgeSize(coverFrame);
+        const newBadge = await buildBadgeNode(coverage, deprecated, settings, newBadgeSize);
+        coverFrame.appendChild(newBadge);
+        positionBadge(newBadge, coverFrame, pos, margin);
+        writeSettings({ badge: { pos, margin, nodeId: newBadge.id } });
+      } else {
+        // No cover frame available either — clear nodeId, preserve position prefs
+        writeSettings({ badge: { pos, margin } });
+      }
+      return;
+    }
+
+    // Badge exists — verify parent is still a valid FRAME (stale thumbnail node from regen)
+    if (!badge.parent || badge.parent.type !== 'FRAME') {
+      // Parent gone (thumbnail frame was regenerated); try cover frame fallback
+      try { badge.remove(); } catch (e) {}
+      const coverFrame = await findCoverFrame();
+      if (coverFrame) {
+        const newBadgeSize = computeBadgeSize(coverFrame);
+        const newBadge = await buildBadgeNode(coverage, deprecated, settings, newBadgeSize);
+        coverFrame.appendChild(newBadge);
+        positionBadge(newBadge, coverFrame, pos, margin);
+        writeSettings({ badge: { pos, margin, nodeId: newBadge.id } });
+      } else {
+        writeSettings({ badge: { pos, margin } });
+      }
+      return;
+    }
+
+    // Normal refresh: rebuild badge in-place with current coverage + accent
+    const parent = badge.parent;
+    const newBadgeSize = computeBadgeSize(parent);
+    badge.remove();
+    const newBadge = await buildBadgeNode(coverage, deprecated, settings, newBadgeSize);
+    parent.appendChild(newBadge);
+    positionBadge(newBadge, parent, pos, margin);
+    writeSettings({ badge: { pos, margin, nodeId: newBadge.id } });
+  } else {
+    // No stored badge — nothing to refresh
+  }
+}
+
+// Redraw the existing canon-badge node in place without deleting or recreating it.
+// Called from the four explicit sync triggers (place on canvas, plugin open, rescan, status change).
+// If no badge exists (nodeId absent or node deleted), returns silently — never auto-creates.
+// Coverage is read from component node pluginData exclusively, never from scan cache.
+// Badge size is recalculated from the parent Thumbnail frame — handles resized thumbnails.
+async function redrawBadgeInPlace() {
+  const settings = readSettings();
+  if (settings.badgesEnabled === false) return;
+  if (!settings.badge || !settings.badge.nodeId) return;
+
+  let badge;
+  try { badge = await figma.getNodeByIdAsync(settings.badge.nodeId); } catch (e) { return; }
+  if (!badge) return; // Badge was deleted — skip silently, do not recreate.
+
+  // Parent must be a FRAME (the thumbnail) — needed to compute badge size.
+  const parentFrame = badge.parent;
+  if (!parentFrame || parentFrame.type !== 'FRAME') return;
+
+  // Compute new badge size from current thumbnail dimensions.
+  const newBadgeSize = computeBadgeSize(parentFrame);
+
+  // Compare stored coverage + size — skip repaint only if both are unchanged.
+  const newCoverage = await computeCoverageFromPluginData();
+  const storedCoverageStr = badge.getPluginData('canon-badge-coverage');
+  const storedSizeStr     = badge.getPluginData('canon-badge-size');
+  const storedCoverage = storedCoverageStr !== '' && storedCoverageStr !== null ? parseInt(storedCoverageStr, 10) : -1;
+  const storedSize     = storedSizeStr     !== '' && storedSizeStr     !== null ? parseFloat(storedSizeStr)      : -1;
+  if (storedCoverage === newCoverage && Math.abs(storedSize - newBadgeSize) < 0.5) return;
+
+  await loadCanonFonts();
+  const deprecated = await computeDeprecatedCountFromPluginData();
+
+  // Resize badge frame and update corner radius in place — node ID never changes.
+  badge.resize(newBadgeSize, newBadgeSize);
+  badge.cornerRadius = Math.round(newBadgeSize * 0.08);
+
+  // Repopulate all child visuals with new proportional dimensions.
+  await populateBadgeChildren(badge, newCoverage, deprecated, settings, newBadgeSize);
+
+  // Reposition within thumbnail using stored corner + margin prefs.
+  const pos    = (settings.badge && settings.badge.pos)    || 'bot-right';
+  const margin = (settings.badge && settings.badge.margin) || 32;
+  positionBadge(badge, parentFrame, pos, margin);
+
+  // Persist new coverage + size for next comparison.
+  badge.setPluginData('canon-badge-coverage', String(newCoverage));
+  badge.setPluginData('canon-badge-size',     String(newBadgeSize));
+
+  figma.commitUndo();
+}
+
+// ── Phase 14: Export ──────────────────────────────────────────────────────────
+
+// ── Export helpers ────────────────────────────────────────────────────────────
+
+// A component is "documented" if it has at least one non-empty doc field.
+// Reads from pluginData only — never from annotation frame nodes.
+function isDocumented(data) {
+  return ['wtu', 'wntu', 'vg', 'sl', 'a11y', 'rel', 'con', 'tok', 'designRationale', 'designPrinciples', 'evolutionNotes'].some(function(k) {
+    var v = data[k];
+    if (!v) return false;
+    if (Array.isArray(v)) return v.length > 0;
+    return typeof v === 'string' && v.trim().length > 0;
+  });
+}
+
+// Slug used as the markdown filename: full name, lowercased, non-alnum → hyphen.
+function markdownFilename(node) {
+  var full = node.name;
+  if (node.parent && node.parent.type === 'COMPONENT_SET') {
+    full = node.parent.name + '/' + node.name;
+  }
+  return full.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/, '') + '.md';
+}
+
+async function handleExport(msg) {
+  const format = msg.format;
+  const settings = readSettings();
+
+  // Find every COMPONENT node in the file — reads pluginData directly, never annotation frames.
+  let allComponents = [];
+  try {
+    allComponents = await figma.root.findAllAsync(n => n.type === 'COMPONENT');
+  } catch (e) { allComponents = []; }
+
+  // Keep only documented components (at least one non-empty doc field).
+  const documented = [];
+  for (const node of allComponents) {
+    let data = {};
+    try {
+      const raw = node.getPluginData('canon');
+      data = raw ? JSON.parse(raw) : {};
+    } catch (e) {}
+    if (isDocumented(data)) documented.push({ node, data });
+  }
+
+  if (documented.length === 0) {
+    figma.ui.postMessage({ type: 'EXPORT_EMPTY' });
+    return;
+  }
+
+  const dateStr = new Date().toISOString().substring(0, 10);
+
+  if (format === 'json') {
+    const components = documented.map(function(e) { return buildJsonEntry(e.node, e.data, settings); });
+    const output = {
+      canon: {
+        version: '1.0',
+        exportedAt: new Date().toISOString(),
+        file: {
+          name: figma.root.name,
+          key: figma.fileKey || '',
+        },
+        components,
+      },
+    };
+    figma.ui.postMessage({
+      type: 'EXPORT_DATA',
+      format: 'json',
+      content: JSON.stringify(output, null, 2),
+      filename: 'canon-export-' + dateStr + '.json',
+    });
+  } else {
+    // Markdown: one file per component, bundled as a zip by the UI.
+    const files = documented.map(function(e) {
+      return { name: markdownFilename(e.node), content: buildMarkdownEntry(e.node, e.data, settings) };
+    });
+    figma.ui.postMessage({
+      type: 'EXPORT_DATA',
+      format: 'markdown',
+      files,
+      zipName: 'canon-export-' + dateStr + '.zip',
+    });
+  }
+}
+
+function buildJsonEntry(node, data, settings) {
+  const statusLabels  = { draft: 'Draft', review: 'In Review', ready: 'Ready for Handoff', deprecated: 'Deprecated' };
+  const fwLabels      = { material: 'Material (Google)', carbon: 'Carbon (IBM)', fluent: 'Fluent (Microsoft)', hig: 'HIG (Apple)' };
+  const convLabels    = { slash: 'Slash', dot: 'Dot', dash: 'Dash', camel: 'Camel' };
+
+  var componentKey = '';
+  try { componentKey = node.key || ''; } catch (e) {}
+
+  var fullName = node.name;
+  var displayName = node.name;
+  if (node.parent && node.parent.type === 'COMPONENT_SET') {
+    fullName    = node.parent.name + '/' + node.name;
+    displayName = node.parent.name;
+  }
+
+  // rel is stored as a free-text string — split into array for structured JSON.
+  var relArray = [];
+  if (Array.isArray(data.rel))       relArray = data.rel;
+  else if (typeof data.rel === 'string' && data.rel.trim()) {
+    relArray = data.rel.split(',').map(function(s) { return s.trim(); }).filter(Boolean);
+  }
+
+  return {
+    id:                node.id,
+    key:               componentKey,
+    name:              fullName,
+    displayName:       displayName,
+    lastDocumented:    data.ld ? new Date(data.ld).toISOString() : null,
+    status:            statusLabels[data.s] || null,
+    framework:         fwLabels[settings.framework] || null,
+    namingConvention:  convLabels[settings.conv] || null,
+    documentation: {
+      designRationale:       data.designRationale  || '',
+      whenToUse:             data.wtu  || '',
+      whenNotToUse:          data.wntu || '',
+      variantDecisionGuide:  data.vg   || '',
+      designPrinciples:      data.designPrinciples || '',
+      accessibilityNotes:    data.a11y || '',
+      contributionNotes:     data.con  || '',
+      evolutionNotes:        data.evolutionNotes   || '',
+      relatedComponents:     relArray,
+      tokensUsed:            Array.isArray(data.tok) ? data.tok : (data.tok ? [data.tok] : []),
+    },
+  };
+}
+
+function buildMarkdownEntry(node, data, settings) {
+  const statusLabels = { draft: 'Draft', review: 'In Review', ready: 'Ready for Handoff', deprecated: 'Deprecated' };
+  const fwLabels     = { material: 'Material (Google)', carbon: 'Carbon (IBM)', fluent: 'Fluent (Microsoft)', hig: 'HIG (Apple)' };
+
+  var componentKey = '';
+  try { componentKey = node.key || ''; } catch (e) {}
+
+  var fullName = node.name;
+  var h1Name   = node.name;
+  if (node.parent && node.parent.type === 'COMPONENT_SET') {
+    fullName = node.parent.name + '/' + node.name;
+    h1Name   = node.parent.name;
+  }
+
+  var dateStr    = data.ld ? new Date(data.ld).toISOString().substring(0, 10) : 'null';
+  var statusStr  = statusLabels[data.s] || 'Draft';
+  var fwStr      = fwLabels[settings.framework] || 'null';
+
+  var lines = [
+    '---',
+    'id: ' + node.id,
+    'key: ' + componentKey,
+    'name: ' + fullName,
+    'status: ' + statusStr,
+    'lastDocumented: ' + dateStr,
+    'framework: ' + fwStr,
+    '---',
+    '',
+    '# ' + h1Name,
+    '',
+  ];
+
+  function addSection(heading, value) {
+    if (!value) return;
+    var str = Array.isArray(value) ? value.join('\n') : value;
+    if (!str.trim()) return;
+    lines.push('## ' + heading);
+    lines.push(str);
+    lines.push('');
+  }
+
+  addSection('Design Rationale',          data.designRationale);
+  addSection('When to Use',               data.wtu);
+  addSection('When Not to Use',           data.wntu);
+  addSection('Variant Decision Guide',    data.vg);
+  addSection('Design Principles Applied', data.designPrinciples);
+  addSection('Accessibility Notes',       data.a11y);
+  addSection('Contribution Notes',        data.con);
+  addSection('Evolution Notes',           data.evolutionNotes);
+  addSection('Related Components',        data.rel);
+
+  if (data.tok && (Array.isArray(data.tok) ? data.tok.length : data.tok.trim())) {
+    var toks = Array.isArray(data.tok) ? data.tok : [data.tok];
+    lines.push('## Tokens Used');
+    toks.forEach(function(t) { lines.push(t); });
+    lines.push('');
+  }
+
+  return lines.join('\n');
+}
+
+// ── Phase 15: Settings drawer logic ──────────────────────────────────────────
+
+async function handleRenameComponent(msg) {
+  const sel = figma.currentPage.selection;
+  if (!sel || sel.length === 0) return;
+  const node = sel[0];
+  const master = node.type === 'COMPONENT' ? node
+    : node.type === 'INSTANCE' ? node.mainComponent : null;
+  if (!master) return;
+
+  const isVariant = !!(master.parent && master.parent.type === 'COMPONENT_SET');
+  if (isVariant) {
+    figma.ui.postMessage({
+      type: 'RENAME_CONFIRMED',
+      newName: master.name,
+      skipped: true,
+      reason: 'Variants cannot be renamed — name is controlled by component set properties.',
+    });
+    return;
+  }
+
+  master.name = msg.name;
+  figma.commitUndo();
+  figma.ui.postMessage({ type: 'RENAME_CONFIRMED', newName: msg.name });
+}
+
+async function handleJumpToComponent(msg) {
+  const node = await figma.getNodeByIdAsync(msg.nodeId);
+  if (!node) return;
+  const page = findPageForNode(node);
+  if (page) {
+    try { await figma.setCurrentPageAsync(page); } catch (e) { /* ignore */ }
+  }
+  figma.currentPage.selection = [node];
+  figma.viewport.scrollAndZoomIntoView([node]);
+}
+
+async function handleRemoveAnnotation(msg) {
+  const frame = await figma.getNodeByIdAsync(msg.nodeId);
+  if (!frame) return;
+  // Clear linked component's canon data
+  const srcId = frame.getPluginData('canon-src-id');
+  if (srcId) {
+    const comp = await figma.getNodeByIdAsync(srcId);
+    if (comp) writeCanon(comp, { fid: undefined });
+  }
+  frame.remove();
+  figma.commitUndo();
+}
+
+async function runMigration(newLoc) {
+  let toMigrate = [];
+  try {
+    toMigrate = await figma.root.findAllAsync(
+      n => n.type === 'FRAME' && n.getPluginData('canon-src-id') !== ''
+    );
+  } catch (e) { /* ignore */ }
+
+  if (toMigrate.length === 0) {
+    figma.ui.postMessage({ type: 'MIGRATION_COMPLETE', count: 0 });
+    return;
+  }
+
+  const showProgress = toMigrate.length > 10;
+  const affectedPages = new Set();
+  let count = 0;
+
+  for (const frame of toMigrate) {
+    const srcId = frame.getPluginData('canon-src-id');
+    let master = null;
+    if (srcId) {
+      try { master = await figma.getNodeByIdAsync(srcId); } catch (e) {}
+    }
+    if (!master || master.type !== 'COMPONENT') {
+      count++;
+      continue;
+    }
+
+    // Record the page the frame is currently on (for empty section cleanup later)
+    const oldPage = findPageForNode(frame);
+    if (oldPage) affectedPages.add(oldPage);
+
+    if (newLoc === 'adjacent') {
+      const targetPage = findPageForNode(master);
+      if (!targetPage) { count++; continue; }
+      const ref = resolvePlacementRef(master);
+      const sectionName = deriveSectionName(master);
+      const section = await findOrCreateSectionContainer(targetPage, sectionName);
+      const hasRow = section.children.some(c => c.type === 'FRAME' && c.name === 'canon-row');
+      if (!hasRow) {
+        placeFrameAdjacent(section, ref);
+      }
+      getOrCreateSectionRow(section).appendChild(frame);
+      affectedPages.add(targetPage);
+    } else {
+      let canonPage = figma.root.children.find(p => p.name === '_canon');
+      if (!canonPage || canonPage.type !== 'PAGE') {
+        canonPage = figma.createPage();
+        canonPage.name = '_canon';
+      }
+      if (figma.currentPage !== canonPage) {
+        await figma.setCurrentPageAsync(canonPage);
+      }
+      const sectionName = deriveSectionName(master);
+      const section = await findOrCreateSectionContainer(canonPage, sectionName);
+      getOrCreateSectionRow(section).appendChild(frame);
+      affectedPages.add(canonPage);
+    }
+
+    // Update stored loc in frame meta
+    const meta = readFrameMeta(frame);
+    meta.loc = newLoc;
+    writeFrameMeta(frame, meta);
+
+    count++;
+    if (showProgress) {
+      figma.ui.postMessage({ type: 'MIGRATION_PROGRESS', done: count, total: toMigrate.length });
+    }
+  }
+
+  // Arrange sections on all affected pages
+  for (const page of affectedPages) {
+    arrangeSectionsHorizontally(page);
+    // Remove empty section containers on pages that were the old location.
+    // With the two-level structure (label + canon-row), a section is empty when
+    // its row frame has no children (or the row doesn't exist yet).
+    for (const child of [...page.children]) {
+      if (child.type !== 'FRAME' || child.getPluginData('canon-section') !== 'true') continue;
+      let hasFrames = false;
+      for (const grandchild of child.children) {
+        if (grandchild.type === 'FRAME' && grandchild.name === 'canon-row') {
+          if (grandchild.children.length > 0) { hasFrames = true; break; }
+        } else if (grandchild.type === 'FRAME' && grandchild.getPluginData('canon-frame-meta') !== '') {
+          // Old single-level structure — treat as non-empty
+          hasFrames = true; break;
+        }
+      }
+      if (!hasFrames) {
+        try { child.remove(); } catch (e) {}
+      }
+    }
+  }
+
+  figma.commitUndo();
+  figma.ui.postMessage({ type: 'MIGRATION_COMPLETE', count });
+}
+
+async function handleMigrateAnnotations() {
+  await runMigration(readSettings().loc || 'adjacent');
+}
+
+async function handleResetAll() {
+  // Delete all annotation frames and badges
+  try {
+    const annotFrames = await figma.root.findAllAsync(
+      n => n.type === 'FRAME' && n.getPluginData('canon-src-id') !== ''
+    );
+    annotFrames.forEach(n => { try { n.remove(); } catch (e) { /* ignore */ } });
+  } catch (e) { /* ignore */ }
+  try {
+    const badges = await figma.root.findAllAsync(
+      n => n.type === 'FRAME' && n.name === 'canon-badge'
+    );
+    badges.forEach(n => { try { n.remove(); } catch (e) { /* ignore */ } });
+  } catch (e) { /* ignore */ }
+
+  // Clear all component canon data
+  try {
+    const allComponents = await figma.root.findAllAsync(n => n.type === 'COMPONENT');
+    allComponents.forEach(n => { try { clearCanon(n); } catch (e) { /* ignore */ } });
+  } catch (e) { /* ignore */ }
+
+  // Clear root pluginData — clear both legacy single-entry and chunked formats.
+  // Strategy: read meta to get the known chunk count, then also sweep a fixed
+  // upper-bound range so orphaned keys can never survive a reset even if meta
+  // is missing or malformed.
+  figma.root.setPluginData('canonSettings', '');
+  figma.root.setPluginData('canonScan', '');
+  var knownChunks = 0;
+  var rawMeta = figma.root.getPluginData('canonScanMeta');
+  if (rawMeta) {
+    try {
+      var meta = JSON.parse(rawMeta);
+      if (meta && meta.chunks > 0) knownChunks = meta.chunks;
+    } catch (e) { /* meta malformed — fall through to safety sweep */ }
+  }
+  // Clear up to the larger of (knownChunks) and a hard safety ceiling of 64 chunks
+  // (64 × 90 kB = 5.76 MB of components, far beyond any realistic Figma file)
+  var clearUpTo = Math.max(knownChunks, 64);
+  for (var i = 0; i < clearUpTo; i++) {
+    figma.root.setPluginData('canonScan_' + i, '');
+  }
+  figma.root.setPluginData('canonScanMeta', '');
+
+  // Clear clientStorage
+  await figma.clientStorage.setAsync('canonProvider', '');
+  await figma.clientStorage.setAsync('canonApiKey', '');
+
+  figma.commitUndo();
+  figma.ui.postMessage({ type: 'RESET_COMPLETE' });
+}
+
+// ── Phase 16: Batch suggest ───────────────────────────────────────────────────
+
+async function handleBatchSuggest(msg) {
+  const componentIds = msg.nodeIds || [];
+  const total = componentIds.length;
+  batchCancelled = false;
+
+  const [provider, apiKey] = await Promise.all([
+    figma.clientStorage.getAsync('canonProvider'),
+    figma.clientStorage.getAsync('canonApiKey'),
+  ]);
+
+  if (!apiKey) {
+    figma.ui.postMessage({ type: 'AI_ERROR', code: 'no_key', message: 'No API key. Add one in Settings.' });
+    return;
+  }
+
+  let succeeded = 0, failed = 0;
+  let lastCompletedIndex = -1;
+
+  for (let i = 0; i < componentIds.length; i++) {
+    if (batchCancelled) break;
+
+    const node = await figma.getNodeByIdAsync(componentIds[i]);
+    if (!node) { failed++; continue; }
+
+    figma.ui.postMessage({ type: 'BATCH_PROGRESS', current: i + 1, total });
+
+    try {
+      const master = node.type === 'COMPONENT' ? node : null;
+      if (!master) { failed++; continue; }
+
+      const data = readCanon(master);
+      const batchSettings = readSettings();
+      const payload = await buildAiPayload(master);
+      const fields = [
+        { key: 'designRationale',  label: 'Design rationale',          limit: 600 },
+        { key: 'wtu',              label: 'When to use',               limit: 300 },
+        { key: 'wntu',             label: 'When not to use',           limit: 300 },
+        { key: 'vg',               label: 'Variant decision guide',    limit: 500 },
+        { key: 'sl',               label: 'Slots',                     limit: 500 },
+        { key: 'a11y',             label: 'Accessibility notes',       limit: 400 },
+        { key: 'rel',              label: 'Related components',        limit: 200 },
+        { key: 'con',              label: 'Contribution notes',        limit: 400 },
+        // designPrinciples only when a framework is set; evolutionNotes is never AI-suggested
+        ...(batchSettings.framework && batchSettings.framework !== 'none'
+          ? [{ key: 'designPrinciples', label: 'Design principles applied', limit: 400 }]
+          : []),
+      ];
+      const emptyFields = fields.filter(f => !data[f.key]);
+      if (emptyFields.length === 0) { succeeded++; lastCompletedIndex = i; continue; }
+
+      const prompt = buildSuggestAllPrompt(emptyFields, payload);
+      const result = await callAi(provider || 'anthropic', apiKey, prompt, payload.screenshot);
+      const parsed = parseSuggestAllResult(result, emptyFields);
+
+      const ai = new Set(data.ai || []);
+      const updates = {};
+      for (const [field, value] of Object.entries(parsed)) {
+        const f = emptyFields.find(ef => ef.key === field);
+        updates[field] = truncateToLimit(value, f ? f.limit : 500);
+        ai.add(field);
+      }
+      updates.ai = [...ai];
+      writeCanon(master, updates);
+      succeeded++;
+      lastCompletedIndex = i;
+    } catch (e) { failed++; }
+
+    // Rate limiting delay — also checks cancel so we don't wait 500ms after a cancel signal
+    if (i < componentIds.length - 1 && !batchCancelled) {
+      await new Promise(resolve => setTimeout(resolve, 500));
+    }
+  }
+
+  if (batchCancelled) {
+    if (succeeded > 0) {
+      // Write data first, sentinel (canonScanState) last so partial state is only "active" once all values are in place
+      await Promise.all([
+        figma.clientStorage.setAsync('canonScanCompletedCount', succeeded),
+        figma.clientStorage.setAsync('canonScanTotalCount', total),
+        figma.clientStorage.setAsync('canonScanLastIndex', lastCompletedIndex),
+      ]);
+      await figma.clientStorage.setAsync('canonScanState', 'partial');
+      figma.ui.postMessage({ type: 'BATCH_CANCELLED', partial: true, completed: succeeded, total });
+    } else {
+      // Nothing was completed — no partial state to preserve
+      figma.ui.postMessage({ type: 'BATCH_CANCELLED', partial: false });
+    }
+    return;
+  }
+
+  // Ran to full completion — clear any prior partial state
+  await figma.clientStorage.setAsync('canonScanState', '');
+
+  figma.ui.postMessage({ type: 'BATCH_COMPLETE' });
+
+  // Trigger 3: batch/resume-batch complete → redraw file-level badge with updated coverage.
+  await redrawBadgeInPlace();
+
+  if (failed > 0) {
+    figma.ui.postMessage({
+      type: 'ERROR',
+      message: `Suggestions generated for ${succeeded} of ${total} components. ${failed} failed — open individually to retry.`,
+    });
+  }
+}
+
+// ── Utilities ─────────────────────────────────────────────────────────────────
+
+function getSlotProperties(master) {
+  // Figma Slots API — check for slot-type component properties
+  const slots = [];
+  try {
+    if (master.componentPropertyDefinitions) {
+      for (const [name, def] of Object.entries(master.componentPropertyDefinitions)) {
+        if (def.type === 'INSTANCE_SWAP' || def.type === 'TEXT') {
+          slots.push({ name, type: def.type });
+        }
+      }
+    }
+  } catch (e) { /* API may not be available */ }
+  return slots;
+}
+
+function getVariantInfo(master) {
+  const variants = [];
+  try {
+    if (master.variantGroupProperties) {
+      for (const [name, def] of Object.entries(master.variantGroupProperties)) {
+        variants.push({ name, values: def.values || [] });
+      }
+    }
+  } catch (e) { /* ignore */ }
+  return variants;
+}
+
+function buildVariantGuide(variants) {
+  if (!variants.length) return '';
+  return variants.map(v => `${v.name}: ${v.values.join(', ')}`).join('\n');
+}
+
+function collectTokensUsed(master) {
+  const tokens = new Set();
+
+  function isSemanticName(name) {
+    // Accept names that contain at least one slash — indicates a token hierarchy
+    // e.g. "color/background/primary", "spacing/04". Reject flat utility IDs.
+    return typeof name === 'string' && name.indexOf('/') !== -1;
+  }
+
+  function walkNode(node, depth) {
+    if (depth > 4) return;
+
+    // ── Bound variables ───────────────────────────────────────────────────────
+    try {
+      if (node.boundVariables) {
+        for (const binding of Object.values(node.boundVariables)) {
+          // A single property can have one binding object or an array of them
+          var bindings = Array.isArray(binding) ? binding : [binding];
+          for (var i = 0; i < bindings.length; i++) {
+            var b = bindings[i];
+            if (b && b.id) {
+              try {
+                var variable = figma.variables.getVariableById(b.id);
+                if (variable && isSemanticName(variable.name)) {
+                  tokens.add(variable.name);
+                }
+              } catch (e) {}
+            }
+          }
+        }
+      }
+    } catch (e) {}
+
+    // ── Applied styles ────────────────────────────────────────────────────────
+    try {
+      var styleProps = ['fillStyleId', 'strokeStyleId', 'textStyleId', 'effectStyleId'];
+      for (var si = 0; si < styleProps.length; si++) {
+        var styleId = node[styleProps[si]];
+        if (styleId && typeof styleId === 'string') {
+          try {
+            var style = figma.getStyleById(styleId);
+            if (style && style.name) {
+              tokens.add(style.name);
+            }
+          } catch (e) {}
+        }
+      }
+    } catch (e) {}
+
+    // ── Recurse into children ─────────────────────────────────────────────────
+    if ('children' in node) {
+      for (var ci = 0; ci < node.children.length; ci++) {
+        walkNode(node.children[ci], depth + 1);
+      }
+    }
+  }
+
+  walkNode(master, 0);
+  return [...tokens].sort();
+}
+
+function hexToRgb(hex) {
+  const result = /^#?([a-f\d]{2})([a-f\d]{2})([a-f\d]{2})$/i.exec(hex);
+  return result ? {
+    r: parseInt(result[1], 16) / 255,
+    g: parseInt(result[2], 16) / 255,
+    b: parseInt(result[3], 16) / 255,
+  } : { r: 1, g: 1, b: 1 };
+}
+
+// ── Plugin close: clean up preview badges ────────────────────────────────────
+figma.on('close', async () => {
+  await removePreviewBadges();
+});
