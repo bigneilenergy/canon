@@ -3025,7 +3025,7 @@ async function handleExport(msg) {
   // Find every COMPONENT node in the file — reads pluginData directly, never annotation frames.
   let allComponents = [];
   try {
-    allComponents = await figma.root.findAllAsync(n => n.type === 'COMPONENT');
+    allComponents = figma.root.findAll(n => n.type === 'COMPONENT');
   } catch (e) { allComponents = []; }
 
   // Keep only documented components (at least one non-empty doc field).
