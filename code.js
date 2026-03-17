@@ -14,7 +14,7 @@ const CANON_COMMUNITY_URL = 'https://www.figma.com/community/plugin/[pending]';
 // annotation frame:         'canon-src-key'  'canon-src-id'  'canon-frame-meta'
 // connector node:           'canon-conn'
 // cover frame:              'canon-cover'
-// section container frame:  'canon-section'  (value: 'true')
+// section container frame:  'canon-section'  (value: 'true')  'canon-section-key'  (value: sectionName)
 // figma.clientStorage:      'canonProvider'  'canonApiKey'
 //
 // canon-frame-meta (added Phase 17): JSON blob on every annotation frame storing the
@@ -1242,9 +1242,7 @@ async function buildAnnotationFrame(master, settings) {
   fillWidth(editNoteWrap);
   editNoteWrap.locked = true;
 
-  // Outer annotation frame is locked. The canvas frame is rendered output only —
-  // all edits must go through the canon plugin panel to avoid silent data loss.
-  frame.locked = true;
+  try { frame.expanded = false; } catch (e) {}
   return frame;
 }
 
@@ -1603,7 +1601,7 @@ async function findOrCreateSectionContainer(page, sectionName) {
   for (const child of page.children) {
     if (child.type === 'FRAME' &&
         child.getPluginData('canon-section') === 'true' &&
-        child.name === sectionName) {
+        child.getPluginData('canon-section-key') === sectionName) {
       return child;
     }
   }
@@ -1612,7 +1610,7 @@ async function findOrCreateSectionContainer(page, sectionName) {
     await figma.setCurrentPageAsync(page);
   }
   const section = figma.createFrame();
-  section.name = sectionName;
+  section.name = '\u25C6 canon \u2022 ' + sectionName;
   section.layoutMode = 'VERTICAL';
   section.primaryAxisSizingMode = 'AUTO';
   section.counterAxisSizingMode = 'AUTO';
@@ -1626,6 +1624,7 @@ async function findOrCreateSectionContainer(page, sectionName) {
   section.paddingRight = 32;
   section.cornerRadius = 12;
   section.setPluginData('canon-section', 'true');
+  section.setPluginData('canon-section-key', sectionName);
 
   // Section label — white at 40% opacity, small regular weight, all-caps with slight tracking
   const label = figma.createText();
@@ -1643,6 +1642,7 @@ async function findOrCreateSectionContainer(page, sectionName) {
 
   // Lock the section container so users cannot accidentally move or resize it.
   section.locked = true;
+  try { section.expanded = false; } catch (e) {}
   return section;
 }
 
@@ -1667,6 +1667,7 @@ function getOrCreateSectionRow(section) {
   // section container expands downward to fit the row's natural height.
   try { row.layoutSizingHorizontal = 'HUG'; } catch (e) {}
   try { row.layoutSizingVertical = 'HUG'; } catch (e) {}
+  try { row.expanded = false; } catch (e) {}
   return row;
 }
 
