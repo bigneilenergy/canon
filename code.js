@@ -3279,6 +3279,12 @@ async function runMigration(newLoc) {
     if (newLoc === 'adjacent') {
       const targetPage = findPageForNode(master);
       if (!targetPage) { count++; continue; }
+
+      // Switch to target page first so absoluteBoundingBox is accurate
+      if (figma.currentPage !== targetPage) {
+        await figma.setCurrentPageAsync(targetPage);
+      }
+
       const ref = resolvePlacementRef(master);
       const sectionName = deriveSectionName(master);
       const section = await findOrCreateSectionContainer(targetPage, sectionName);
@@ -3333,6 +3339,19 @@ async function runMigration(newLoc) {
       }
       if (!hasFrames) {
         try { child.remove(); } catch (e) {}
+      }
+    }
+  }
+
+  // Remove _canon page if it exists and is now empty
+  if (newLoc === 'adjacent') {
+    const canonPage = figma.root.children.find(p => p.name === '_canon' && p.type === 'PAGE');
+    if (canonPage) {
+      const hasAnySections = canonPage.children.some(
+        c => c.type === 'FRAME' && c.getPluginData('canon-section') === 'true'
+      );
+      if (!hasAnySections && figma.root.children.length > 1) {
+        try { canonPage.remove(); } catch (e) {}
       }
     }
   }
