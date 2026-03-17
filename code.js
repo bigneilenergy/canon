@@ -2510,23 +2510,27 @@ async function populateBadgeChildren(frame, coverage, deprecated, settings, badg
   pctText.characters = '%';
   frame.appendChild(pctText);
 
-  // Deprecated dot badge (only if deprecated > 0) — dot diameter: 5% of bs per spec
   if (deprecated > 0) {
-    const depDotR = bs * 0.025;
+    // Dot must be large enough to contain the number text.
+    // Font is 8.5% of bs — dot diameter must be at least 1.4× the font size for padding.
+    const depFontSize = Math.round(bs * 0.085);
+    const depDotR = Math.ceil((depFontSize * 1.4) / 2);
     const depDot = figma.createEllipse();
     depDot.resize(depDotR * 2, depDotR * 2);
-    depDot.x = bs * 0.83 - depDotR; depDot.y = bs * 0.114 - depDotR;
+    depDot.x = bs * 0.83 - depDotR;
+    depDot.y = bs * 0.083 - depDotR;
     depDot.fills = [{ type: 'SOLID', color: { r: tc.r, g: tc.g, b: tc.b }, opacity: 0.65 }];
     depDot.strokes = [];
     frame.appendChild(depDot);
 
     const depNum = figma.createText();
-    depNum.fontSize = Math.round(bs * 0.085);
+    depNum.fontSize = depFontSize;
     depNum.fontName = { family: 'Inter', style: 'Medium' };
     depNum.textAlignHorizontal = 'CENTER';
     depNum.resize(depDotR * 2, depNum.height);
-    depNum.x = bs * 0.83 - depDotR; depNum.y = bs * 0.114 - depDotR;
-    depNum.fills = [{ type: 'SOLID', color: { r: tc.r, g: tc.g, b: tc.b }, opacity: 1 }];
+    depNum.x = bs * 0.83 - depDotR;
+    depNum.y = bs * 0.083 - depDotR + (depDotR - depNum.height / 2);
+    depNum.fills = [{ type: 'SOLID', color: { r: 0.078, g: 0.078, b: 0.078 }, opacity: 1 }];
     depNum.characters = String(deprecated);
     frame.appendChild(depNum);
   }
