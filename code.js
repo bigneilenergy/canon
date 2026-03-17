@@ -2565,6 +2565,21 @@ function positionBadge(badge, coverFrame, position, margin) {
   const pos = posMap[position] || posMap['bot-right'];
   badge.x = pos.x;
   badge.y = pos.y;
+
+  // Pin badge to its corner so it stays in place when the thumbnail frame is resized.
+  const constraintMap = {
+    'top-left':   { horizontal: 'MIN',    vertical: 'MIN'    },
+    'top-center': { horizontal: 'CENTER', vertical: 'MIN'    },
+    'top-right':  { horizontal: 'MAX',    vertical: 'MIN'    },
+    'mid-left':   { horizontal: 'MIN',    vertical: 'CENTER' },
+    'center':     { horizontal: 'CENTER', vertical: 'CENTER' },
+    'mid-right':  { horizontal: 'MAX',    vertical: 'CENTER' },
+    'bot-left':   { horizontal: 'MIN',    vertical: 'MAX'    },
+    'bot-center': { horizontal: 'CENTER', vertical: 'MAX'    },
+    'bot-right':  { horizontal: 'MAX',    vertical: 'MAX'    },
+  };
+  const c = constraintMap[position] || constraintMap['bot-right'];
+  try { badge.constraints = { horizontal: c.horizontal, vertical: c.vertical }; } catch (e) {}
 }
 
 // ── Settings sync helpers ─────────────────────────────────────────────────────
