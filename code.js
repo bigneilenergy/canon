@@ -2428,7 +2428,7 @@ async function populateBadgeChildren(frame, coverage, deprecated, settings, badg
   ring.x = cx - r; ring.y = cy - r;
   ring.fills = [];
   ring.strokes = [{ type: 'SOLID', color: { r: rc.r, g: rc.g, b: rc.b }, opacity: rc.a }];
-  ring.strokeWeight = Math.max(1, bs * 0.015);
+  ring.strokeWeight = Math.max(1, Math.round(bs * 0.015));
   if (isZero) ring.dashPattern = [3, 4];
   frame.appendChild(ring);
 
@@ -2467,7 +2467,7 @@ async function populateBadgeChildren(frame, coverage, deprecated, settings, badg
       regions: [],
     };
     line.strokes = [{ type: 'SOLID', color: { r: tc.r, g: tc.g, b: tc.b }, opacity: tc.a }];
-    line.strokeWeight = Math.max(1.5, bs * 0.028);
+    line.strokeWeight = Math.max(2, Math.round(bs * 0.028));
     line.strokeCap = 'ROUND';
     line.fills = [];
     frame.appendChild(line);
