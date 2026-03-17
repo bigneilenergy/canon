@@ -3,7 +3,7 @@
 // Stack: Vanilla JS · No TypeScript · No build tools
 // CANON DECISION: Kept existing plugin ID from manifest rather than placeholder "canon-plugin"
 // CANON DECISION: manifest api stays "1.0.0" — Figma's api field is manifest format version,
-//   not a feature gate. findAllAsync and slots API are available regardless of this value.
+//   not a feature gate. slots API is available regardless of this value.
 
 const CANON_COMMUNITY_URL = 'https://www.figma.com/community/plugin/[pending]';
 // Replace [pending] with real ID after Community submission
@@ -1957,14 +1957,12 @@ async function performScan(force) {
     return item;
   });
 
-  // Detect orphaned annotation frames — must use async predicate to resolve IDs
+  // Detect orphaned annotation frames (source component no longer exists)
   const orphaned = [];
   try {
-    // Collect all annotation frames first (sync predicate)
-    const annotationFrames = await figma.root.findAllAsync(
+    const annotationFrames = figma.root.findAll(
       n => n.type === 'FRAME' && n.getPluginData('canon-src-id') !== ''
     );
-    // Then check each async
     for (const node of annotationFrames) {
       const srcId = node.getPluginData('canon-src-id');
       if (srcId) {
@@ -2183,7 +2181,7 @@ async function handlePlaceBadge(msg) {
   // This guarantees there is never more than one, regardless of stale nodeId references
   // or duplicates left from previous sessions.
   try {
-    const allBadges = await figma.root.findAllAsync(
+    const allBadges = figma.root.findAll(
       n => n.type === 'FRAME' && n.name === 'canon-badge'
     );
     for (const b of allBadges) { try { b.remove(); } catch (e) {} }
@@ -2219,7 +2217,7 @@ async function handleRemoveBadge() {
   // Nuclear cleanup: remove ALL canon-badge nodes, not just the stored nodeId.
   // This handles cases where the stored ID is stale or there are duplicate nodes.
   try {
-    const allBadges = await figma.root.findAllAsync(
+    const allBadges = figma.root.findAll(
       n => n.type === 'FRAME' && n.name === 'canon-badge'
     );
     for (const b of allBadges) { try { b.remove(); } catch (e) {} }
@@ -2249,7 +2247,7 @@ async function handleSyncBadges() {
 // Called on every plugin open to silently fix duplicates left by previous sessions.
 async function cleanupDuplicateBadges() {
   try {
-    const allBadges = await figma.root.findAllAsync(
+    const allBadges = figma.root.findAll(
       n => n.type === 'FRAME' && n.name === 'canon-badge'
     );
     if (allBadges.length <= 1) return;
@@ -2267,7 +2265,7 @@ async function cleanupDuplicateBadges() {
 
 async function removePreviewBadges() {
   try {
-    const previews = await figma.root.findAllAsync(
+    const previews = figma.root.findAll(
       n => n.type === 'FRAME' && n.name === 'canon-badge' && n.getPluginData('canon-cover') === 'preview'
     );
     previews.forEach(n => { try { n.remove(); } catch (e) { /* ignore */ } });
@@ -2287,7 +2285,7 @@ function isValidCoverFrame(frame) {
 async function findCoverFrame() {
   // Priority 1: explicitly tagged — skip hidden/empty, try/catch for unloaded pages
   try {
-    const tagged = await figma.root.findAllAsync(
+    const tagged = figma.root.findAll(
       n => n.type === 'FRAME' && n.getPluginData('canon-cover') === 'true'
     );
     for (const f of tagged) {
@@ -2298,7 +2296,7 @@ async function findCoverFrame() {
   // Priority 2: named cover/thumbnail — skip hidden/empty
   const coverNames = ['cover', 'thumbnail', '_cover', '.cover', 'file cover'];
   try {
-    const named = await figma.root.findAllAsync(
+    const named = figma.root.findAll(
       n => n.type === 'FRAME' && coverNames.includes(n.name.toLowerCase())
     );
     for (const f of named) {
@@ -2354,7 +2352,7 @@ async function computeDeprecatedCount() {
 // Used by badge redraw triggers so coverage is always authoritative regardless of scan state.
 async function computeCoverageFromPluginData() {
   let all = [];
-  try { all = await figma.root.findAllAsync(n => n.type === 'COMPONENT'); } catch (e) {}
+  try { all = figma.root.findAll(n => n.type === 'COMPONENT'); } catch (e) {}
   let total = 0, documented = 0;
   for (const node of all) {
     let data = {};
@@ -2368,7 +2366,7 @@ async function computeCoverageFromPluginData() {
 
 async function computeDeprecatedCountFromPluginData() {
   let all = [];
-  try { all = await figma.root.findAllAsync(n => n.type === 'COMPONENT'); } catch (e) {}
+  try { all = figma.root.findAll(n => n.type === 'COMPONENT'); } catch (e) {}
   let count = 0;
   for (const node of all) {
     let data = {};
@@ -2382,9 +2380,11 @@ async function computeDeprecatedCountFromPluginData() {
 // Takes the shorter edge of the frame, multiplies by 8%, clamps to [64, 120].
 function computeBadgeSize(thumbnailFrame) {
   const shorterEdge = Math.min(thumbnailFrame.width, thumbnailFrame.height);
-  const rawSize = shorterEdge * 0.08;
-  let bs = Math.round(rawSize);
-  bs = Math.max(64, Math.min(120, bs));
+  const rawSize = shorterEdge * 0.207;
+  // Round to nearest multiple of 4 for clean sizing
+  let bs = Math.round(rawSize / 4) * 4;
+  // Floor: 80px minimum for legibility; ceiling: 320px maximum for very large frames
+  bs = Math.max(80, Math.min(320, bs));
   return bs;
 }
 
@@ -2812,7 +2812,7 @@ async function handleApplyRenames(msg) {
 // Called when badges are toggled off in settings.
 async function removeAllPageBadges() {
   try {
-    const badges = await figma.root.findAllAsync(
+    const badges = figma.root.findAll(
       n => n.type === 'FRAME' && n.name === 'canon-page-badge'
     );
     for (const b of badges) {
@@ -3228,7 +3228,7 @@ async function handleRemoveAnnotation(msg) {
 async function runMigration(newLoc) {
   let toMigrate = [];
   try {
-    toMigrate = await figma.root.findAllAsync(
+    toMigrate = figma.root.findAll(
       n => n.type === 'FRAME' && n.getPluginData('canon-src-id') !== ''
     );
   } catch (e) { /* ignore */ }
@@ -3329,13 +3329,13 @@ async function handleMigrateAnnotations() {
 async function handleResetAll() {
   // Delete all annotation frames and badges
   try {
-    const annotFrames = await figma.root.findAllAsync(
+    const annotFrames = figma.root.findAll(
       n => n.type === 'FRAME' && n.getPluginData('canon-src-id') !== ''
     );
     annotFrames.forEach(n => { try { n.remove(); } catch (e) { /* ignore */ } });
   } catch (e) { /* ignore */ }
   try {
-    const badges = await figma.root.findAllAsync(
+    const badges = figma.root.findAll(
       n => n.type === 'FRAME' && n.name === 'canon-badge'
     );
     badges.forEach(n => { try { n.remove(); } catch (e) { /* ignore */ } });
@@ -3343,7 +3343,7 @@ async function handleResetAll() {
 
   // Clear all component canon data
   try {
-    const allComponents = await figma.root.findAllAsync(n => n.type === 'COMPONENT');
+    const allComponents = figma.root.findAll(n => n.type === 'COMPONENT');
     allComponents.forEach(n => { try { clearCanon(n); } catch (e) { /* ignore */ } });
   } catch (e) { /* ignore */ }
 
