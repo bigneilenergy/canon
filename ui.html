@@ -2221,7 +2221,9 @@ function renderLibItem(item, type) {
 
   const name = document.createElement('div');
   name.className = 'lib-item-name';
-  name.textContent = item.name || item.id;
+  const dn = item.dn || item.name || item.id;
+  const csn = item.csn || '';
+  name.textContent = csn ? csn + ' / ' + dn : dn;
 
   const statusEl = document.createElement('div');
   statusEl.className = 'lib-item-status ' + (item.s || 'draft');

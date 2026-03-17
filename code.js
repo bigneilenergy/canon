@@ -1944,6 +1944,7 @@ async function performScan(force) {
       pageName: page ? page.name : '',
       name: comp.name,
       dn: displayName(comp.name, scanItemSettings),
+      csn: (comp.parent && comp.parent.type === 'COMPONENT_SET') ? comp.parent.name : '',
     };
     if (data.s) item.s = data.s;
     if (data.fid) item.doc = true;
