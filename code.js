@@ -1553,29 +1553,15 @@ function buildDivider(theme) {
 }
 
 // Resolves the correct reference node for same-page annotation placement.
-// Uses the outermost meaningful boundary: a COMPONENT_SET ancestor if one exists
-// and is not too large, otherwise the topmost frame that is a direct page child.
-//
-// Walk order:
-//   1. Climb from master toward the page root.
-//   2. If a COMPONENT_SET is encountered, use it — it encompasses all variants.
-//   3. Exception: if that COMPONENT_SET's height exceeds 2000px it is so large that
-//      placing 32px below it would push the annotation far from the selected variant
-//      (e.g. a massive token/icon set). Fall back to master's own bounds instead.
-//   4. If no COMPONENT_SET exists, stop when the current node's parent is the page;
-//      that node is the topmost frame and is the correct visual boundary.
+// Always walks to the topmost ancestor frame that is a direct child of the page.
+// This ensures annotations are placed relative to the outermost visual boundary,
+// even when a component set is nested inside a parent container.
+// The 96px gap in placeFrameAdjacent is measured from the bottom of this node.
 function resolvePlacementRef(master) {
   let node = master;
   while (node.parent && node.parent.type !== 'PAGE' && node.parent.type !== 'DOCUMENT') {
     node = node.parent;
-    if (node.type === 'COMPONENT_SET') {
-      const bounds = node.absoluteBoundingBox;
-      if (bounds && bounds.height > 2000) return master;
-      return node;
-    }
   }
-  // node is now the topmost frame that is a direct child of the page,
-  // or master itself if master was already page-level.
   return node;
 }
 
