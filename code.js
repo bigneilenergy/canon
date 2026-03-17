@@ -2383,7 +2383,9 @@ async function computeDeprecatedCountFromPluginData() {
 function computeBadgeSize(thumbnailFrame) {
   const shorterEdge = Math.min(thumbnailFrame.width, thumbnailFrame.height);
   const rawSize = shorterEdge * 0.08;
-  return Math.max(64, Math.min(120, rawSize));
+  let bs = Math.round(rawSize);
+  bs = Math.max(64, Math.min(120, bs));
+  return bs;
 }
 
 // Clears all children from frame and rebuilds the badge visuals.
@@ -2408,13 +2410,13 @@ async function populateBadgeChildren(frame, coverage, deprecated, settings, badg
 
   function tickColorRgb(c) {
     if (c >= 80) return { r: accentRgb.r, g: accentRgb.g, b: accentRgb.b, a: 1.0 };
-    if (c >= 40) return { r: accentRgb.r, g: accentRgb.g, b: accentRgb.b, a: 0.55 };
-    return { r: 1, g: 1, b: 1, a: 0.18 };
+    if (c >= 40) return { r: accentRgb.r, g: accentRgb.g, b: accentRgb.b, a: 0.85 };
+    return { r: 1, g: 1, b: 1, a: 0.65 };
   }
   function ringColorRgb(c) {
-    if (c >= 80) return { r: accentRgb.r, g: accentRgb.g, b: accentRgb.b, a: 0.22 };
-    if (c >= 40) return { r: accentRgb.r, g: accentRgb.g, b: accentRgb.b, a: 0.10 };
-    return { r: 1, g: 1, b: 1, a: 0.07 };
+    if (c >= 80) return { r: accentRgb.r, g: accentRgb.g, b: accentRgb.b, a: 0.75 };
+    if (c >= 40) return { r: accentRgb.r, g: accentRgb.g, b: accentRgb.b, a: 0.55 };
+    return { r: 1, g: 1, b: 1, a: 0.40 };
   }
 
   const tc = tickColorRgb(coverage);
@@ -2435,7 +2437,7 @@ async function populateBadgeChildren(frame, coverage, deprecated, settings, badg
   const notch = figma.createEllipse();
   notch.resize(notchR * 2, notchR * 2);
   notch.x = cx - notchR; notch.y = cy - r - notchR;
-  notch.fills = [{ type: 'SOLID', color: { r: 1, g: 1, b: 1 }, opacity: 0.10 }];
+  notch.fills = [{ type: 'SOLID', color: { r: 1, g: 1, b: 1 }, opacity: 0.55 }];
   notch.strokes = [];
   frame.appendChild(notch);
 
@@ -2493,7 +2495,7 @@ async function populateBadgeChildren(frame, coverage, deprecated, settings, badg
   numText.textAlignHorizontal = 'CENTER';
   numText.resize(bs, numText.height);
   numText.x = 0; numText.y = cy - textYOff;
-  numText.fills = [{ type: 'SOLID', color: { r: 1, g: 1, b: 1 }, opacity: 0.9 }];
+  numText.fills = [{ type: 'SOLID', color: { r: 1, g: 1, b: 1 }, opacity: 1.0 }];
   numText.characters = String(Math.round(coverage));
   frame.appendChild(numText);
 
@@ -2514,7 +2516,7 @@ async function populateBadgeChildren(frame, coverage, deprecated, settings, badg
     const depDot = figma.createEllipse();
     depDot.resize(depDotR * 2, depDotR * 2);
     depDot.x = bs * 0.83 - depDotR; depDot.y = bs * 0.114 - depDotR;
-    depDot.fills = [{ type: 'SOLID', color: { r: tc.r, g: tc.g, b: tc.b }, opacity: 0.22 }];
+    depDot.fills = [{ type: 'SOLID', color: { r: tc.r, g: tc.g, b: tc.b }, opacity: 0.65 }];
     depDot.strokes = [];
     frame.appendChild(depDot);
 
