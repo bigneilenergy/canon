@@ -714,6 +714,13 @@ html, body {
   align-items: center;
   justify-content: space-between;
 }
+.lib-comp-set-header {
+  padding: 4px 14px 2px;
+  font-size: 10px;
+  font-weight: 500;
+  color: var(--text-sub);
+  opacity: 0.7;
+}
 .lib-item {
   display: flex;
   align-items: center;
@@ -2222,8 +2229,7 @@ function renderLibItem(item, type) {
   const name = document.createElement('div');
   name.className = 'lib-item-name';
   const dn = item.dn || item.name || item.id;
-  const csn = item.csn || '';
-  name.textContent = csn ? csn + ' / ' + dn : dn;
+  name.textContent = dn;
 
   const statusEl = document.createElement('div');
   statusEl.className = 'lib-item-status ' + (item.s || 'draft');
@@ -2284,13 +2290,12 @@ function renderOrphanedSection(orphaned) {
 }
 
 function groupItems(items) {
-  // Group by pageId + first slash segment of name
   const pageMap = new Map();
   items.forEach(item => {
     const pageKey = item.pg || 'unknown';
     if (!pageMap.has(pageKey)) pageMap.set(pageKey, { name: item.pageName || pageKey, groups: new Map() });
     const page = pageMap.get(pageKey);
-    const groupKey = (item.name || '').split('/')[0] || 'Other';
+    const groupKey = item.csn || (item.name || '').split('/')[0] || 'Other';
     if (!page.groups.has(groupKey)) page.groups.set(groupKey, []);
     page.groups.get(groupKey).push(item);
   });
