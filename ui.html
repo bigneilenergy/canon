@@ -890,7 +890,8 @@ html, body {
 }
 .badge-pos-btn.active {
   border-color: var(--accent);
-  color: var(--accent);
+  color: var(--text-sub);
+  background: var(--accent);
 }
 .badge-margin-row {
   display: flex;
@@ -1160,7 +1161,6 @@ html, body {
     <span class="header-wordmark">◆ canon</span>
     <span class="header-conv" id="header-conv">Convention: Slash</span>
     <button class="header-btn" id="settings-btn" title="Settings">⚙</button>
-    <button class="header-btn" id="close-btn" title="Close">✕</button>
   </div>
 
   <!-- ── Tabs ────────────────────────────────────────────────────────────── -->
@@ -1496,9 +1496,9 @@ html, body {
           <button class="badge-pos-btn" data-pos="mid-left">←</button>
           <button class="badge-pos-btn" data-pos="center">·</button>
           <button class="badge-pos-btn" data-pos="mid-right">→</button>
-          <button class="badge-pos-btn active" data-pos="bot-right">↘</button>
-          <button class="badge-pos-btn" data-pos="bot-center">↓</button>
           <button class="badge-pos-btn" data-pos="bot-left">↙</button>
+          <button class="badge-pos-btn" data-pos="bot-center">↓</button>
+          <button class="badge-pos-btn active" data-pos="bot-right">↘</button>
         </div>
         <div class="badge-margin-row">
           <span class="badge-margin-label">Margin:</span>
@@ -2546,7 +2546,7 @@ function bindEvents() {
 
   // Header
   $('settings-btn').addEventListener('click', openSettings);
-  $('close-btn').addEventListener('click', () => send('OPEN_EXTERNAL', { url: '' })); // no-op; actual close
+
   $('settings-close-btn').addEventListener('click', closeSettings);
 
   // Footer buttons
