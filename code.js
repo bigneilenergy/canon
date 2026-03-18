@@ -466,12 +466,17 @@ async function handleGetSelection() {
     return;
   }
 
-  // Detect external library component
+  // Detect external library component.
+  // A component is external only if its containing page is not in this file.
+  // master.remote reflects origin, not current location — components copied from
+  // an external library into this file have remote=true but are fully local.
   let isExternal = false;
   try {
-    // If the component is from an external library, writing pluginData will fail
-    // We detect this by checking if the component is remote
-    if (master.remote) isExternal = true;
+    const masterPage = findPageForNode(master);
+    const filePages = figma.root.children;
+    if (!masterPage || !filePages.some(p => p.id === masterPage.id)) {
+      isExternal = true;
+    }
   } catch (e) { /* ignore */ }
 
   const data = readCanon(master);
@@ -1343,7 +1348,9 @@ async function buildFrameHeader(master, data, theme, settings) {
   // Local annotation flag — rendered only when the component is from an external library
   // and the user has enabled the opt-in setting. Amber text warns all viewers that this
   // documentation is stored locally and will not sync to the source library.
-  if (master.remote && settings && settings.allowExternalAnnotation) {
+  const _masterPage = findPageForNode(master);
+  const _isExternalComp = !_masterPage || !figma.root.children.some(p => p.id === _masterPage.id);
+  if (_isExternalComp && settings && settings.allowExternalAnnotation) {
     const localTag = figma.createText();
     localTag.fontSize = 9;
     localTag.fontName = { family: 'Inter', style: 'Medium' };
