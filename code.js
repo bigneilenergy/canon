@@ -257,6 +257,7 @@ function currentFrameMeta(settings) {
     framework: settings.framework || 'none',
     loc:       settings.loc       || 'adjacent',
     conv:      settings.conv      || 'slash',
+    accent:    settings.accent    || '#F5A623',
   };
 }
 
@@ -424,7 +425,10 @@ async function handleSaveSettings(msg) {
     // Only theme, framework, conv, and accent affect annotation appearance.
     const VISUAL_SETTINGS = ['theme', 'framework', 'conv', 'accent'];
     if (VISUAL_SETTINGS.some(function(k) { return settingsUpdates[k] !== undefined; })) {
-      const { pendingRenames } = await syncSettings(readSettings());
+      const currentSettings = readSettings();
+      const { pendingRenames } = await syncSettings(currentSettings);
+      await syncPageBadges(currentSettings);
+      await redrawBadgeInPlace();
       figma.ui.postMessage({ type: 'SETTINGS_SAVED' });
       figma.ui.postMessage({ type: 'SYNC_COMPLETE', pendingRenames: pendingRenames });
       return;
@@ -1856,14 +1860,17 @@ async function updateAnnotationFrame(frame, master) {
   frame.appendChild(fillW(buildDivider(theme)));
 
   const fieldDefs = [
-    { key: 'wtu', label: 'WHEN TO USE' },
-    { key: 'wntu', label: 'WHEN NOT TO USE' },
-    { key: 'vg', label: 'VARIANT DECISION GUIDE' },
-    { key: 'sl', label: 'SLOTS' },
-    { key: 'a11y', label: 'ACCESSIBILITY NOTES' },
-    { key: 'rel', label: 'RELATED COMPONENTS' },
-    { key: 'con', label: 'CONTRIBUTION NOTES' },
-    { key: 'tok', label: 'TOKENS USED' },
+    { key: 'designRationale',  label: 'DESIGN RATIONALE' },
+    { key: 'wtu',              label: 'WHEN TO USE' },
+    { key: 'wntu',             label: 'WHEN NOT TO USE' },
+    { key: 'vg',               label: 'VARIANT DECISION GUIDE' },
+    { key: 'sl',               label: 'SLOTS' },
+    { key: 'designPrinciples', label: 'DESIGN PRINCIPLES APPLIED' },
+    { key: 'a11y',             label: 'ACCESSIBILITY NOTES' },
+    { key: 'rel',              label: 'RELATED COMPONENTS' },
+    { key: 'con',              label: 'CONTRIBUTION NOTES' },
+    { key: 'tok',              label: 'TOKENS USED' },
+    { key: 'evolutionNotes',   label: 'EVOLUTION NOTES' },
   ];
 
   for (const fd of fieldDefs) {
@@ -2748,7 +2755,8 @@ async function syncSettings(settings) {
     // Read per-frame metadata — gracefully handle missing or malformed data.
     const meta = readFrameMeta(frame);
     const hasMeta = (meta.theme !== undefined || meta.framework !== undefined ||
-                     meta.loc !== undefined || meta.conv !== undefined);
+                     meta.loc !== undefined || meta.conv !== undefined ||
+                     meta.accent !== undefined);
 
     // Capture existing framework flag BEFORE any rebuild wipes frame children.
     // Used by both the no-meta path and the framework flag block below.
@@ -2780,11 +2788,14 @@ async function syncSettings(settings) {
     // Rebuild visual shell when theme or naming convention changes. Content is safe —
     // readCanon(master) is the source of truth for all text fields.
     // Conv change updates the header component name text (displayName transformation).
-    const themeChanged = meta.theme !== undefined && meta.theme !== (settings.theme || 'dark');
-    const convChanged  = meta.conv  !== undefined && meta.conv  !== (settings.conv  || 'slash');
-    if (themeChanged || convChanged) {
+    const themeChanged  = meta.theme  !== undefined && meta.theme  !== (settings.theme  || 'dark');
+    const storedAccent  = meta.accent !== undefined ? meta.accent : '#F5A623';
+    const accentChanged = storedAccent !== (settings.accent || '#F5A623');
+    const convChanged   = meta.conv   !== undefined && meta.conv   !== (settings.conv   || 'slash');
+    if (themeChanged || accentChanged || convChanged) {
       await updateAnnotationFrame(frame, master);
-      if (themeChanged) appliedMeta.theme = settings.theme || 'dark';
+      if (themeChanged)  appliedMeta.theme  = settings.theme  || 'dark';
+      if (accentChanged) appliedMeta.accent = settings.accent || '#F5A623';
       // Update conv in meta so next sync doesn't re-rebuild the header.
       // The layer NAME rename is still proposed via pendingRenames below.
       if (convChanged) appliedMeta.conv = settings.conv || 'slash';
@@ -3032,7 +3043,9 @@ async function redrawBadgeInPlace() {
   const storedSizeStr     = badge.getPluginData('canon-badge-size');
   const storedCoverage = storedCoverageStr !== '' && storedCoverageStr !== null ? parseInt(storedCoverageStr, 10) : -1;
   const storedSize     = storedSizeStr     !== '' && storedSizeStr     !== null ? parseFloat(storedSizeStr)      : -1;
-  if (storedCoverage === newCoverage && Math.abs(storedSize - newBadgeSize) < 0.5) return;
+  const storedAccent   = badge.getPluginData('canon-badge-accent') || '';
+  const currentAccent  = settings.accent || '#F5A623';
+  if (storedCoverage === newCoverage && Math.abs(storedSize - newBadgeSize) < 0.5 && storedAccent === currentAccent) return;
 
   await loadCanonFonts();
   const deprecated = await computeDeprecatedCountFromPluginData();
@@ -3052,6 +3065,7 @@ async function redrawBadgeInPlace() {
   // Persist new coverage + size for next comparison.
   badge.setPluginData('canon-badge-coverage', String(newCoverage));
   badge.setPluginData('canon-badge-size',     String(newBadgeSize));
+  badge.setPluginData('canon-badge-accent',   currentAccent);
 
   figma.commitUndo();
 }
