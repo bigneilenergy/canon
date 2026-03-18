@@ -191,6 +191,21 @@ html, body {
 .stale-sub { font-size: 10px; color: var(--text-sub); }
 .stale-actions { display: flex; gap: 6px; }
 
+/* ── Rename banner ──────────────────────────────────────────────────────────── */
+.rename-banner {
+  display: none;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 14px;
+  background: var(--bg-2);
+  border-bottom: 1px solid var(--border);
+  flex-shrink: 0;
+  font-size: 11px;
+  color: var(--text-sub);
+}
+.rename-banner-actions { display: flex; gap: 6px; flex-shrink: 0; }
+
 /* ── Component header section ───────────────────────────────────────────────── */
 #comp-header {
   padding: 12px 14px;
@@ -1203,6 +1218,15 @@ html, body {
         </div>
       </div>
 
+      <!-- Rename banner -->
+      <div id="rename-banner" class="rename-banner">
+        <span id="rename-banner-msg"></span>
+        <div class="rename-banner-actions">
+          <button id="rename-apply-btn" class="btn btn-primary btn-sm">Apply</button>
+          <button id="rename-dismiss-btn" class="btn btn-ghost btn-sm">Dismiss</button>
+        </div>
+      </div>
+
       <!-- Scroll area -->
       <div id="annotate-scroll">
 
@@ -1605,6 +1629,7 @@ const state = {
   systems: [],
   partialState: null,        // { completed, total, lastIndex } when a batch was cancelled
   isBatchRunning: false,
+  pendingRenames: [],
 };
 
 // ── Field definitions ────────────────────────────────────────────────────────
@@ -1665,7 +1690,18 @@ window.onmessage = (event) => {
       $('export-empty-msg').style.display = 'block';
       break;
     case 'SETTINGS_SAVED':      updateFrameworkSuggests();            break;
-    case 'SYNC_COMPLETE':       showToast('Annotations updated', 'ok'); break;
+    case 'SYNC_COMPLETE':
+      showToast('Annotations updated', 'ok');
+      if (msg.pendingRenames && msg.pendingRenames.length > 0) {
+        showRenameBanner(msg.pendingRenames);
+      } else {
+        hideRenameBanner();
+      }
+      break;
+    case 'RENAMES_APPLIED':
+      hideRenameBanner();
+      showToast(msg.count + ' layer' + (msg.count === 1 ? '' : 's') + ' renamed', 'ok');
+      break;
     case 'RESET_COMPLETE':      handleResetComplete();                break;
     case 'BADGE_PLACED': {
       const wasNew = !state.hasBadge;
@@ -1745,6 +1781,13 @@ function handleInitData(payload) {
   // Restore partial state from previous session
   if (payload.partialState) {
     applyPartialState(payload.partialState);
+  }
+
+  // Rename proposals from syncSettings — surface banner if any are pending
+  if (payload.pendingRenames && payload.pendingRenames.length > 0) {
+    showRenameBanner(payload.pendingRenames);
+  } else {
+    hideRenameBanner();
   }
 
   send('GET_SELECTION');
@@ -2080,6 +2123,18 @@ function handleStaleDetected(daysSince) {
   $('stale-days').textContent = 'Last documented ' + daysSince + ' day' + (daysSince !== 1 ? 's' : '') + ' ago';
 }
 
+function showRenameBanner(renames) {
+  state.pendingRenames = renames;
+  const n = renames.length;
+  $('rename-banner-msg').textContent = n + ' layer name' + (n === 1 ? '' : 's') + ' out of sync with the current convention.';
+  $('rename-banner').style.display = 'flex';
+}
+
+function hideRenameBanner() {
+  state.pendingRenames = [];
+  $('rename-banner').style.display = 'none';
+}
+
 function handleRenameConfirmed(newName) {
   $('comp-name-input').value = newName;
   validateConvention(newName);
@@ -2104,6 +2159,11 @@ function handleScanComplete(payload) {
   $('lib-rescan-btn').style.display = '';
   clearPartialState();
   renderLibraryResults();
+  if (payload.pendingRenames && payload.pendingRenames.length > 0) {
+    showRenameBanner(payload.pendingRenames);
+  } else {
+    hideRenameBanner();
+  }
 }
 
 function handleScanCancelled() {
@@ -2584,6 +2644,14 @@ function bindEvents() {
     }).forEach(f => startFieldSuggest(f.key));
   });
   $('place-frame-btn').addEventListener('click', () => send('PLACE_FRAME'));
+
+  // Rename banner
+  $('rename-apply-btn').addEventListener('click', () => {
+    send('APPLY_RENAMES', { renames: state.pendingRenames });
+  });
+  $('rename-dismiss-btn').addEventListener('click', () => {
+    hideRenameBanner();
+  });
 
   // Stale banner
   $('review-fields-btn').addEventListener('click', () => {
