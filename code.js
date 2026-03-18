@@ -3279,8 +3279,35 @@ async function runMigration(newLoc) {
     if (newLoc === 'adjacent') {
       const targetPage = findPageForNode(master);
       if (!targetPage) { count++; continue; }
+
+      // Switch to target page before reading absoluteBoundingBox
+      if (figma.currentPage !== targetPage) {
+        await figma.setCurrentPageAsync(targetPage);
+      }
+
+      // Capture ref bounds immediately while this page is active
+      const ref = resolvePlacementRef(master);
+      const refBounds = ref.absoluteBoundingBox;
+
       const settings = readSettings();
       await placeFrameInSection(frame, master, settings);
+
+      // Always reposition the section after migration — placeFrameInSection
+      // skips positioning when canon-row already exists, but migration must
+      // force correct placement regardless of prior state.
+      if (refBounds) {
+        const sectionName = deriveSectionName(master);
+        for (const child of targetPage.children) {
+          if (child.type === 'FRAME' &&
+              child.getPluginData('canon-section') === 'true' &&
+              child.getPluginData('canon-section-key') === sectionName) {
+            child.x = refBounds.x;
+            child.y = refBounds.y + refBounds.height + 96;
+            break;
+          }
+        }
+      }
+
       affectedPages.add(targetPage);
     } else {
       let canonPage = figma.root.children.find(p => p.name === '_canon');
