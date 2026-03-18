@@ -3312,6 +3312,9 @@ async function runMigration(newLoc) {
       }
       // Re-resolve ref fresh after page switch so absoluteBoundingBox is accurate
       const ref = resolvePlacementRef(master);
+      const _db2 = ref.absoluteBoundingBox;
+      const _pg2 = figma.currentPage ? figma.currentPage.name : 'none';
+      figma.notify('Pass2 page:' + _pg2 + ' ref:' + ref.name + ' x:' + (_db2 ? Math.round(_db2.x) : 'NULL') + ' y:' + (_db2 ? Math.round(_db2.y) : 'NULL') + ' h:' + (_db2 ? Math.round(_db2.height) : 'NULL'), { timeout: 8000 });
       placeFrameAdjacent(section, ref);
     }
 
