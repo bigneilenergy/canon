@@ -3264,7 +3264,7 @@ async function runMigration(newLoc) {
 
   if (newLoc === 'adjacent') {
     // PASS 1: Move all frames to their target pages without positioning
-    const sectionsToReposition = new Map(); // sectionKey → { section, ref }
+    const sectionsToReposition = new Map(); // sectionKey → { section, master }
 
     for (const frame of toMigrate) {
       const srcId = frame.getPluginData('canon-src-id');
@@ -3282,7 +3282,6 @@ async function runMigration(newLoc) {
         await figma.setCurrentPageAsync(targetPage);
       }
 
-      const ref = resolvePlacementRef(master);
       const sectionName = deriveSectionName(master);
       const sectionKey = targetPage.id + '::' + sectionName;
 
@@ -3290,9 +3289,9 @@ async function runMigration(newLoc) {
       getOrCreateSectionRow(section).appendChild(frame);
       affectedPages.add(targetPage);
 
-      // Store ref for repositioning in pass 2 — only the first frame per section sets this
+      // Store master for repositioning in pass 2 — only the first frame per section sets this
       if (!sectionsToReposition.has(sectionKey)) {
-        sectionsToReposition.set(sectionKey, { section, ref });
+        sectionsToReposition.set(sectionKey, { section, master });
       }
 
       const meta = readFrameMeta(frame);
@@ -3306,11 +3305,13 @@ async function runMigration(newLoc) {
     }
 
     // PASS 2: Reposition all sections now that all frames are on their correct pages
-    for (const [, { section, ref }] of sectionsToReposition) {
+    for (const [, { section, master }] of sectionsToReposition) {
       const page = findPageForNode(section);
       if (page && figma.currentPage !== page) {
         await figma.setCurrentPageAsync(page);
       }
+      // Re-resolve ref fresh after page switch so absoluteBoundingBox is accurate
+      const ref = resolvePlacementRef(master);
       placeFrameAdjacent(section, ref);
     }
 
