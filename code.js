@@ -1583,14 +1583,16 @@ function placeFrameAdjacent(frame, ref) {
 // Repositions all section containers on a page horizontally with 64px gaps.
 // Must be called after any section is created or any frame is moved into a section.
 function arrangeSectionsHorizontally(page) {
-  const isDedicatedPage = page.name === '_canon';
+  // Same-page sections are positioned individually by placeFrameAdjacent.
+  // Only arrange sections horizontally on the dedicated _canon page.
+  if (page.name !== '_canon') return;
   const sections = page.children.filter(
     n => n.type === 'FRAME' && n.getPluginData('canon-section') === 'true'
   );
   let xOffset = 0;
   for (const section of sections) {
     section.x = xOffset;
-    if (isDedicatedPage) section.y = 0;
+    section.y = 0;
     xOffset += section.width + 64;
   }
 }
