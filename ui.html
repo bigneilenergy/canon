@@ -1665,6 +1665,7 @@ window.onmessage = (event) => {
       $('export-empty-msg').style.display = 'block';
       break;
     case 'SETTINGS_SAVED':      updateFrameworkSuggests();            break;
+    case 'SYNC_COMPLETE':       showToast('Annotations updated', 'ok'); break;
     case 'RESET_COMPLETE':      handleResetComplete();                break;
     case 'BADGE_PLACED': {
       const wasNew = !state.hasBadge;

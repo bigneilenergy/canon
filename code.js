@@ -50,7 +50,7 @@ function hexToRgbNorm(hex) {
 // Non-KV names (e.g. "Button") pass through unchanged.
 function convDelimiter(settings) {
   const conv = (settings && settings.conv) || 'slash';
-  const map = { slash: '/', dot: '.', dash: '-', camel: '/' };
+  const map = { slash: '/', dot: '.', dash: '-', camel: '/', kebab: '-' };
   return map[conv] !== undefined ? map[conv] : '/';
 }
 
@@ -59,7 +59,12 @@ function displayName(rawName, settings) {
   const parts = rawName.split(', ');
   // All parts must match key=value (use only first '=' as split point to handle '=' in values)
   const allKV = parts.every(function(p) { return /^[^=]+=.+/.test(p); });
-  if (!allKV) return rawName;
+  if (!allKV) {
+    if (rawName.indexOf('/') !== -1 && convDelimiter(settings) !== '/') {
+      return rawName.split('/').join(convDelimiter(settings));
+    }
+    return rawName;
+  }
   const values = parts.map(function(p) {
     const idx = p.indexOf('=');
     return p.slice(idx + 1);
@@ -412,6 +417,16 @@ async function handleSaveSettings(msg) {
     if (settingsUpdates.loc !== undefined && settingsUpdates.loc !== prevSettings.loc) {
       figma.ui.postMessage({ type: 'SETTINGS_SAVED' });
       await runMigration(settingsUpdates.loc);
+      return;
+    }
+
+    // Propagate visual setting changes to existing annotation frames immediately.
+    // Only theme, framework, conv, and accent affect annotation appearance.
+    const VISUAL_SETTINGS = ['theme', 'framework', 'conv', 'accent'];
+    if (VISUAL_SETTINGS.some(function(k) { return settingsUpdates[k] !== undefined; })) {
+      const { pendingRenames } = await syncSettings(readSettings());
+      figma.ui.postMessage({ type: 'SETTINGS_SAVED' });
+      figma.ui.postMessage({ type: 'SYNC_COMPLETE', pendingRenames: pendingRenames });
       return;
     }
   }
@@ -1368,7 +1383,7 @@ async function buildFrameHeader(master, data, theme, settings) {
   // If master is a top-level COMPONENT with no parent COMPONENT_SET, show name as-is.
   let titleStr;
   if (master.parent && master.parent.type === 'COMPONENT_SET') {
-    titleStr = master.parent.name + '/' + displayName(master.name, settings);
+    titleStr = master.parent.name + convDelimiter(settings) + displayName(master.name, settings);
   } else {
     titleStr = displayName(master.name, settings);
   }
@@ -2731,13 +2746,32 @@ async function syncSettings(settings) {
     if (!frame || frame.type !== 'FRAME') continue;
 
     // Read per-frame metadata — gracefully handle missing or malformed data.
-    // If meta is empty (pre-Phase-17 frame, never written) we skip ALL sync for this
-    // frame to avoid incorrectly flagging frames that were simply created before this
-    // feature existed. Meta will be written on the next user-triggered re-annotate.
     const meta = readFrameMeta(frame);
     const hasMeta = (meta.theme !== undefined || meta.framework !== undefined ||
                      meta.loc !== undefined || meta.conv !== undefined);
-    if (!hasMeta) continue;
+
+    // Capture existing framework flag BEFORE any rebuild wipes frame children.
+    // Used by both the no-meta path and the framework flag block below.
+    const _existingFlagChild = frame.children.find(function(c) { return c.name === 'canon-framework-flag'; });
+    const _existingFlagLabel = _existingFlagChild
+      ? ((_existingFlagChild.children[0] && _existingFlagChild.children[0].characters) || null)
+      : null;
+
+    if (!hasMeta) {
+      // Pre-meta frame (placed before meta feature existed): treat all settings as
+      // changed, run a full visual rebuild, then bootstrap meta from current settings
+      // so future syncs can detect drift correctly.
+      await updateAnnotationFrame(frame, master);
+      // Restore any framework flag that survived before the rebuild.
+      if (_existingFlagLabel !== null) {
+        const _P = '⚠ Generated under '; const _S = ' · Re-suggest available';
+        if (_existingFlagLabel.startsWith(_P) && _existingFlagLabel.endsWith(_S)) {
+          ensureFrameworkFlag(frame, _existingFlagLabel.slice(_P.length, _existingFlagLabel.length - _S.length), currentAccent);
+        }
+      }
+      writeFrameMeta(frame, currentFrameMeta(settings));
+      continue;
+    }
 
     let metaUpdated = false;
     const appliedMeta = Object.assign({}, meta);
@@ -2765,6 +2799,15 @@ async function syncSettings(settings) {
       // Do NOT update appliedMeta.framework — flag persists until user re-annotates.
       // The meta.framework is only updated when writeFrameMeta is called from
       // handlePlaceFrame with current settings.
+    } else if (meta.framework === undefined && _existingFlagLabel !== null) {
+      // meta.framework not tracked (partial meta), but a flag was present before the
+      // rebuild — restore it by parsing the old framework from the label text.
+      const _P = '⚠ Generated under '; const _S = ' · Re-suggest available';
+      if (_existingFlagLabel.startsWith(_P) && _existingFlagLabel.endsWith(_S)) {
+        ensureFrameworkFlag(frame, _existingFlagLabel.slice(_P.length, _existingFlagLabel.length - _S.length), currentAccent);
+      } else {
+        removeFrameworkFlag(frame); // Malformed label — safe fallback
+      }
     } else {
       // No mismatch — remove any leftover flag (e.g. user re-annotated but flag node
       // wasn't cleaned up due to a crash or external edit)
