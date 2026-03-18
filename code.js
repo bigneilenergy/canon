@@ -3279,25 +3279,8 @@ async function runMigration(newLoc) {
     if (newLoc === 'adjacent') {
       const targetPage = findPageForNode(master);
       if (!targetPage) { count++; continue; }
-
-      if (figma.currentPage !== targetPage) {
-        await figma.setCurrentPageAsync(targetPage);
-      }
-
-      const ref = resolvePlacementRef(master);
-      // Capture bounds immediately while this page is still active.
-      // findOrCreateSectionContainer is async and may trigger a page switch,
-      // which would cause ref.absoluteBoundingBox to return null afterward.
-      const refBounds = ref.absoluteBoundingBox;
-
-      const sectionName = deriveSectionName(master);
-      const section = await findOrCreateSectionContainer(targetPage, sectionName);
-      const hasRow = section.children.some(c => c.type === 'FRAME' && c.name === 'canon-row');
-      if (!hasRow && refBounds) {
-        section.x = refBounds.x;
-        section.y = refBounds.y + refBounds.height + 96;
-      }
-      getOrCreateSectionRow(section).appendChild(frame);
+      const settings = readSettings();
+      await placeFrameInSection(frame, master, settings);
       affectedPages.add(targetPage);
     } else {
       let canonPage = figma.root.children.find(p => p.name === '_canon');
