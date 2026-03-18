@@ -3251,7 +3251,7 @@ async function runMigration(newLoc) {
     toMigrate = figma.root.findAll(
       n => n.type === 'FRAME' && n.getPluginData('canon-src-id') !== ''
     );
-  } catch (e) { /* ignore */ }
+  } catch (e) {}
 
   if (toMigrate.length === 0) {
     figma.ui.postMessage({ type: 'MIGRATION_COMPLETE', count: 0 });
@@ -3262,31 +3262,69 @@ async function runMigration(newLoc) {
   const affectedPages = new Set();
   let count = 0;
 
-  for (const frame of toMigrate) {
-    const srcId = frame.getPluginData('canon-src-id');
-    let master = null;
-    if (srcId) {
-      try { master = await figma.getNodeByIdAsync(srcId); } catch (e) {}
-    }
-    if (!master || master.type !== 'COMPONENT') {
-      count++;
-      continue;
-    }
+  if (newLoc === 'adjacent') {
+    // PASS 1: Move all frames to their target pages without positioning
+    const sectionsToReposition = new Map(); // sectionKey → { section, ref }
 
-    // Record the page the frame is currently on (for empty section cleanup later)
-    const oldPage = findPageForNode(frame);
-    if (oldPage) affectedPages.add(oldPage);
+    for (const frame of toMigrate) {
+      const srcId = frame.getPluginData('canon-src-id');
+      let master = null;
+      if (srcId) { try { master = await figma.getNodeByIdAsync(srcId); } catch (e) {} }
+      if (!master || master.type !== 'COMPONENT') { count++; continue; }
 
-    if (newLoc === 'adjacent') {
+      const oldPage = findPageForNode(frame);
+      if (oldPage) affectedPages.add(oldPage);
+
       const targetPage = findPageForNode(master);
       if (!targetPage) { count++; continue; }
+
       if (figma.currentPage !== targetPage) {
         await figma.setCurrentPageAsync(targetPage);
       }
-      const settings = readSettings();
-      await placeFrameInSection(frame, master, settings, true);
+
+      const ref = resolvePlacementRef(master);
+      const sectionName = deriveSectionName(master);
+      const sectionKey = targetPage.id + '::' + sectionName;
+
+      const section = await findOrCreateSectionContainer(targetPage, sectionName);
+      getOrCreateSectionRow(section).appendChild(frame);
       affectedPages.add(targetPage);
-    } else {
+
+      // Store ref for repositioning in pass 2 — only the first frame per section sets this
+      if (!sectionsToReposition.has(sectionKey)) {
+        sectionsToReposition.set(sectionKey, { section, ref });
+      }
+
+      const meta = readFrameMeta(frame);
+      meta.loc = newLoc;
+      writeFrameMeta(frame, meta);
+
+      count++;
+      if (showProgress) {
+        figma.ui.postMessage({ type: 'MIGRATION_PROGRESS', done: count, total: toMigrate.length });
+      }
+    }
+
+    // PASS 2: Reposition all sections now that all frames are on their correct pages
+    for (const [, { section, ref }] of sectionsToReposition) {
+      const page = findPageForNode(section);
+      if (page && figma.currentPage !== page) {
+        await figma.setCurrentPageAsync(page);
+      }
+      placeFrameAdjacent(section, ref);
+    }
+
+  } else {
+    // Dedicated page migration — unchanged
+    for (const frame of toMigrate) {
+      const srcId = frame.getPluginData('canon-src-id');
+      let master = null;
+      if (srcId) { try { master = await figma.getNodeByIdAsync(srcId); } catch (e) {} }
+      if (!master || master.type !== 'COMPONENT') { count++; continue; }
+
+      const oldPage = findPageForNode(frame);
+      if (oldPage) affectedPages.add(oldPage);
+
       let canonPage = figma.root.children.find(p => p.name === '_canon');
       if (!canonPage || canonPage.type !== 'PAGE') {
         canonPage = figma.createPage();
@@ -3299,25 +3337,21 @@ async function runMigration(newLoc) {
       const section = await findOrCreateSectionContainer(canonPage, sectionName);
       getOrCreateSectionRow(section).appendChild(frame);
       affectedPages.add(canonPage);
-    }
 
-    // Update stored loc in frame meta
-    const meta = readFrameMeta(frame);
-    meta.loc = newLoc;
-    writeFrameMeta(frame, meta);
+      const meta = readFrameMeta(frame);
+      meta.loc = newLoc;
+      writeFrameMeta(frame, meta);
 
-    count++;
-    if (showProgress) {
-      figma.ui.postMessage({ type: 'MIGRATION_PROGRESS', done: count, total: toMigrate.length });
+      count++;
+      if (showProgress) {
+        figma.ui.postMessage({ type: 'MIGRATION_PROGRESS', done: count, total: toMigrate.length });
+      }
     }
   }
 
-  // Arrange sections on all affected pages
+  // Arrange sections and clean up empty ones on all affected pages
   for (const page of affectedPages) {
     arrangeSectionsHorizontally(page);
-    // Remove empty section containers on pages that were the old location.
-    // With the two-level structure (label + canon-row), a section is empty when
-    // its row frame has no children (or the row doesn't exist yet).
     for (const child of [...page.children]) {
       if (child.type !== 'FRAME' || child.getPluginData('canon-section') !== 'true') continue;
       let hasFrames = false;
@@ -3325,7 +3359,6 @@ async function runMigration(newLoc) {
         if (grandchild.type === 'FRAME' && grandchild.name === 'canon-row') {
           if (grandchild.children.length > 0) { hasFrames = true; break; }
         } else if (grandchild.type === 'FRAME' && grandchild.getPluginData('canon-frame-meta') !== '') {
-          // Old single-level structure — treat as non-empty
           hasFrames = true; break;
         }
       }
@@ -3335,7 +3368,7 @@ async function runMigration(newLoc) {
     }
   }
 
-  // Remove _canon page if it exists and is now empty
+  // Remove _canon page if empty after adjacent migration
   if (newLoc === 'adjacent') {
     const canonPage = figma.root.children.find(p => p.name === '_canon' && p.type === 'PAGE');
     if (canonPage) {
