@@ -1583,13 +1583,14 @@ function placeFrameAdjacent(frame, ref) {
 // Repositions all section containers on a page horizontally with 64px gaps.
 // Must be called after any section is created or any frame is moved into a section.
 function arrangeSectionsHorizontally(page) {
+  const isDedicatedPage = page.name === '_canon';
   const sections = page.children.filter(
     n => n.type === 'FRAME' && n.getPluginData('canon-section') === 'true'
   );
   let xOffset = 0;
   for (const section of sections) {
     section.x = xOffset;
-    section.y = 0;
+    if (isDedicatedPage) section.y = 0;
     xOffset += section.width + 64;
   }
 }
@@ -3312,9 +3313,6 @@ async function runMigration(newLoc) {
       }
       // Re-resolve ref fresh after page switch so absoluteBoundingBox is accurate
       const ref = resolvePlacementRef(master);
-      const _db2 = ref.absoluteBoundingBox;
-      const _pg2 = figma.currentPage ? figma.currentPage.name : 'none';
-      figma.notify('Pass2 page:' + _pg2 + ' ref:' + ref.name + ' x:' + (_db2 ? Math.round(_db2.x) : 'NULL') + ' y:' + (_db2 ? Math.round(_db2.y) : 'NULL') + ' h:' + (_db2 ? Math.round(_db2.height) : 'NULL'), { timeout: 8000 });
       placeFrameAdjacent(section, ref);
     }
 
