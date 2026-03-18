@@ -1676,7 +1676,7 @@ function getOrCreateSectionRow(section) {
 //   32px below the component, left-aligned — always uses absoluteBoundingBox.
 // Mode 'page' (dedicated): frame is appended to a named section container on
 //   the _canon page; position is determined by section auto-layout.
-async function placeFrameInSection(frame, master, settings) {
+async function placeFrameInSection(frame, master, settings, forceReposition) {
   const loc = (settings && settings.loc) || 'adjacent';
 
   if (loc === 'adjacent') {
@@ -1695,8 +1695,9 @@ async function placeFrameInSection(frame, master, settings) {
     // absence of a canon-row child — findOrCreateSectionContainer only adds a text
     // label when creating, never a row. Do not reposition existing sections: the
     // user may have moved them after the first placement.
+    // forceReposition overrides this for migration, which must reposition regardless.
     const hasRow = section.children.some(c => c.type === 'FRAME' && c.name === 'canon-row');
-    if (!hasRow) {
+    if (!hasRow || forceReposition) {
       placeFrameAdjacent(section, ref);
     }
     getOrCreateSectionRow(section).appendChild(frame);
@@ -3279,36 +3280,11 @@ async function runMigration(newLoc) {
     if (newLoc === 'adjacent') {
       const targetPage = findPageForNode(master);
       if (!targetPage) { count++; continue; }
-
-      // Switch to target page first
       if (figma.currentPage !== targetPage) {
         await figma.setCurrentPageAsync(targetPage);
       }
-
-      // Delete any existing section container for this component on the target page.
-      // This forces placeFrameInSection to create a fresh section and call
-      // placeFrameAdjacent with correct coordinates — skipping this step causes
-      // placement to be skipped when a canon-row already exists in the section.
-      const sectionName = deriveSectionName(master);
-      for (const child of [...targetPage.children]) {
-        if (child.type === 'FRAME' &&
-            child.getPluginData('canon-section') === 'true' &&
-            child.getPluginData('canon-section-key') === sectionName) {
-          // Move any annotation frames out before removing section
-          // so they don't get deleted with it
-          const row = child.children.find(c => c.type === 'FRAME' && c.name === 'canon-row');
-          if (row) {
-            for (const f of [...row.children]) {
-              targetPage.appendChild(f);
-            }
-          }
-          try { child.remove(); } catch (e) {}
-          break;
-        }
-      }
-
       const settings = readSettings();
-      await placeFrameInSection(frame, master, settings);
+      await placeFrameInSection(frame, master, settings, true);
       affectedPages.add(targetPage);
     } else {
       let canonPage = figma.root.children.find(p => p.name === '_canon');
