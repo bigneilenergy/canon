@@ -1390,6 +1390,9 @@ html, body {
             <span id="scan-status-text">Scanning...</span>
             <button id="gen-cancel-btn" class="gen-cancel-btn" style="display:none">Cancel</button>
           </div>
+          <div id="scan-progress-bar" style="display:none; margin-top:8px; height:2px; background:rgba(255,255,255,0.08); border-radius:1px; overflow:hidden;">
+            <div id="scan-progress-bar-fill" style="height:100%; width:0%; background:var(--accent); border-radius:1px; transition:width 0.3s ease;"></div>
+          </div>
         </div>
         <!-- Results -->
         <div id="lib-results" style="display:none">
@@ -1707,7 +1710,7 @@ window.onmessage = (event) => {
     case 'SELECTION_EMPTY':     handleSelectionEmpty();               break;
     case 'SELECTION_MULTIPLE':  handleSelectionMultiple(msg.count);   break;
     case 'SELECTION_COMPONENT_SET': handleCompSet(msg.variants, msg.setName); break;
-    case 'SCAN_PROGRESS':       handleScanProgress(msg.found);        break;
+    case 'SCAN_PROGRESS':       handleScanProgress(msg.found, msg.total); break;
     case 'SCAN_COMPLETE':       handleScanComplete(msg.payload);      break;
     case 'SCAN_CANCELLED':      handleScanCancelled();                break;
     case 'AI_RESULT':           handleAiResult(msg.field, msg.value); break;
@@ -2192,18 +2195,28 @@ function handleRenameConfirmed(newName) {
 }
 
 // ── Library handlers ──────────────────────────────────────────────────────────
-function handleScanProgress(found) {
+function handleScanProgress(found, total) {
   $('lib-first-use').style.display = 'none';
   $('lib-scanning').style.display = 'block';
   $('lib-results').style.display = 'none';
   $('lib-cancel-btn').style.display = 'inline-block';
   $('lib-rescan-btn').style.display = 'none';
-  $('scan-status-text').textContent = 'Scanning... ' + found + ' components found';
+  state.isScanRunning = true;
+  if (total && total > 0) {
+    const pct = Math.round((found / total) * 100);
+    $('scan-status-text').textContent = 'Scanning ' + found + ' of ' + total + ' components';
+    $('scan-progress-bar-fill').style.width = pct + '%';
+    $('scan-progress-bar').style.display = 'block';
+  } else {
+    $('scan-status-text').textContent = 'Scanning...';
+  }
 }
 
 function handleScanComplete(payload) {
   state.scanData = payload;
   state.isScanRunning = false;
+  $('scan-progress-bar').style.display = 'none';
+  $('scan-progress-bar-fill').style.width = '0%';
   $('lib-scanning').style.display = 'none';
   $('lib-cancel-btn').style.display = 'none';
   $('lib-rescan-btn').style.display = '';
@@ -2218,6 +2231,8 @@ function handleScanComplete(payload) {
 
 function handleScanCancelled() {
   state.isScanRunning = false;
+  $('scan-progress-bar').style.display = 'none';
+  $('scan-progress-bar-fill').style.width = '0%';
   $('lib-scanning').style.display = 'none';
   $('lib-cancel-btn').style.display = 'none';
   $('lib-rescan-btn').style.display = '';

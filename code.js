@@ -1970,7 +1970,18 @@ async function performScan(force) {
 
   // Build index
   const scanItemSettings = readSettings();
-  const items = components.map(comp => {
+  const total = components.length;
+
+  // Send initial progress so UI shows total immediately
+  figma.ui.postMessage({ type: 'SCAN_PROGRESS', found: 0, total });
+
+  const items = [];
+  for (let i = 0; i < components.length; i++) {
+    if (scanCancelled) {
+      figma.ui.postMessage({ type: 'SCAN_CANCELLED' });
+      return;
+    }
+    const comp = components[i];
     const data = readCanon(comp);
     const page = findPageForNode(comp);
     const item = {
@@ -1989,10 +2000,14 @@ async function performScan(force) {
       // Count instances
       item.instanceCount = 0; // Would need full traversal; skip for perf
     }
-    // Health score
     if (item.doc) item.score = computeHealthScore(comp, data);
-    return item;
-  });
+    items.push(item);
+
+    // Emit progress every 50 components and on the last one
+    if ((i + 1) % 50 === 0 || i === components.length - 1) {
+      figma.ui.postMessage({ type: 'SCAN_PROGRESS', found: i + 1, total });
+    }
+  }
 
   // Detect orphaned annotation frames (source component no longer exists)
   const orphaned = [];
