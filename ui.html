@@ -536,6 +536,8 @@ html, body {
   overflow-y: auto;
   overflow-x: hidden;
   padding-bottom: 16px;
+  display: flex;
+  flex-direction: column;
 }
 .lib-header {
   display: flex;
@@ -673,7 +675,10 @@ html, body {
   display: none;
   flex-direction: column;
   align-items: center;
+  justify-content: center;
   gap: 12px;
+  flex: 1;
+  min-height: 300px;
 }
 .lib-last-scan {
   padding: 6px 14px;
@@ -1379,7 +1384,7 @@ html, body {
             </svg>
             <div style="position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;">
               <span id="scan-ring-pct" style="font-size:28px;font-weight:700;color:rgba(255,255,255,0.9);line-height:1;">0</span>
-              <span style="font-size:11px;color:rgba(255,255,255,0.4);margin-top:1px;">%</span>
+              <span style="font-size:11px;color:rgba(255,255,255,0.4);">%</span>
             </div>
           </div>
           <span id="scan-status-text" style="font-size:11px;color:rgba(255,255,255,0.4);text-align:center;">Collecting components...</span>
@@ -1644,6 +1649,8 @@ const state = {
   partialState: null,        // { completed, total, lastIndex } when a batch was cancelled
   isBatchRunning: false,
   pendingRenames: [],
+  scanStartTime: 0,
+  scanCompleteTimer: null,
 };
 
 // ── SVG icon strings ─────────────────────────────────────────────────────────
@@ -1702,8 +1709,12 @@ window.onmessage = (event) => {
     case 'SELECTION_MULTIPLE':  handleSelectionMultiple(msg.count);   break;
     case 'SELECTION_COMPONENT_SET': handleCompSet(msg.variants, msg.setName); break;
     case 'SCAN_COLLECTING':
+      if (state.scanCompleteTimer) { clearTimeout(state.scanCompleteTimer); state.scanCompleteTimer = null; }
+      $('lib-scanning').style.opacity = '1';
+      $('lib-scanning').style.transition = '';
       $('lib-scanning').style.display = 'flex';
       state.isScanRunning = true;
+      state.scanStartTime = Date.now();
       $('scan-status-text').textContent = 'Collecting components...';
       $('scan-ring-pct').textContent = '0';
       $('scan-ring').style.strokeDashoffset = '251.3';
@@ -2214,23 +2225,45 @@ function handleScanProgress(found, total) {
 
 function handleScanComplete(payload) {
   state.scanData = payload;
-  state.isScanRunning = false;
-  $('scan-ring').style.strokeDashoffset = '251.3';
-  $('scan-ring-pct').textContent = '0';
-  $('lib-scanning').style.display = 'none';
-  $('lib-cancel-btn').style.display = 'none';
-  $('lib-rescan-btn').style.display = '';
   clearPartialState();
-  renderLibraryResults();
-  if (payload.pendingRenames && payload.pendingRenames.length > 0) {
-    showRenameBanner(payload.pendingRenames);
-  } else {
-    hideRenameBanner();
-  }
+  // Complete the ring to 100%
+  $('scan-ring-pct').textContent = '100';
+  $('scan-ring').style.strokeDashoffset = '0';
+  $('scan-status-text').textContent = 'Scan complete';
+  $('lib-cancel-btn').style.display = 'none';
+  // Cancel any in-flight completion timer (e.g. back-to-back scans)
+  if (state.scanCompleteTimer) { clearTimeout(state.scanCompleteTimer); state.scanCompleteTimer = null; }
+  // Hold for at least 600ms from when the ring appeared, then fade out
+  const elapsed = Date.now() - (state.scanStartTime || 0);
+  const delay = Math.max(0, 600 - elapsed);
+  state.scanCompleteTimer = setTimeout(() => {
+    const scanEl = $('lib-scanning');
+    scanEl.style.transition = 'opacity 0.4s ease';
+    scanEl.style.opacity = '0';
+    state.scanCompleteTimer = setTimeout(() => {
+      scanEl.style.display = 'none';
+      scanEl.style.opacity = '1';
+      scanEl.style.transition = '';
+      $('scan-ring').style.strokeDashoffset = '251.3';
+      $('scan-ring-pct').textContent = '0';
+      state.isScanRunning = false;
+      state.scanCompleteTimer = null;
+      $('lib-rescan-btn').style.display = '';
+      renderLibraryResults();
+      if (payload.pendingRenames && payload.pendingRenames.length > 0) {
+        showRenameBanner(payload.pendingRenames);
+      } else {
+        hideRenameBanner();
+      }
+    }, 400);
+  }, delay);
 }
 
 function handleScanCancelled() {
+  if (state.scanCompleteTimer) { clearTimeout(state.scanCompleteTimer); state.scanCompleteTimer = null; }
   state.isScanRunning = false;
+  $('lib-scanning').style.opacity = '1';
+  $('lib-scanning').style.transition = '';
   $('scan-ring').style.strokeDashoffset = '251.3';
   $('scan-ring-pct').textContent = '0';
   $('lib-scanning').style.display = 'none';
@@ -2774,6 +2807,7 @@ function bindEvents() {
     $('scan-ring-pct').textContent = '0';
     $('scan-ring').style.strokeDashoffset = '251.3';
     state.isScanRunning = true;
+    state.scanStartTime = Date.now();
     send('RUN_SCAN');
   });
   $('lib-rescan-btn').addEventListener('click', () => {
@@ -2798,6 +2832,7 @@ function bindEvents() {
       $('scan-ring-pct').textContent = '0';
       $('scan-ring').style.strokeDashoffset = '251.3';
       state.isScanRunning = true;
+      state.scanStartTime = Date.now();
       send('RESCAN');
     }
   });
