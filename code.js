@@ -1948,6 +1948,8 @@ async function performScan(force) {
     }
   }
 
+  figma.ui.postMessage({ type: 'SCAN_COLLECTING' });
+
   const allComponents = [];
   for (const page of figma.root.children) {
     var nodes = [];

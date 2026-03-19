@@ -1710,6 +1710,12 @@ window.onmessage = (event) => {
     case 'SELECTION_EMPTY':     handleSelectionEmpty();               break;
     case 'SELECTION_MULTIPLE':  handleSelectionMultiple(msg.count);   break;
     case 'SELECTION_COMPONENT_SET': handleCompSet(msg.variants, msg.setName); break;
+    case 'SCAN_COLLECTING':
+      $('lib-scanning').style.display = 'block';
+      state.isScanRunning = true;
+      $('scan-status-text').textContent = 'Collecting components...';
+      $('scan-progress-bar').style.display = 'none';
+      break;
     case 'SCAN_PROGRESS':       handleScanProgress(msg.found, msg.total); break;
     case 'SCAN_COMPLETE':       handleScanComplete(msg.payload);      break;
     case 'SCAN_CANCELLED':      handleScanCancelled();                break;
@@ -2769,8 +2775,11 @@ function bindEvents() {
 
   // Library
   $('lib-scan-btn').addEventListener('click', () => {
-    send('RUN_SCAN');
+    $('lib-scanning').style.display = 'block';
+    $('scan-status-text').textContent = 'Collecting components...';
+    $('scan-progress-bar').style.display = 'none';
     state.isScanRunning = true;
+    send('RUN_SCAN');
   });
   $('lib-rescan-btn').addEventListener('click', () => {
     if (state.partialState) {
@@ -2787,8 +2796,13 @@ function bindEvents() {
       $('scan-status-text').textContent = 'Resuming suggestions...';
       $('gen-cancel-btn').style.display = '';
     } else {
-      send('RESCAN');
+      $('lib-results').style.display = 'none';
+      $('lib-scanning').style.display = 'block';
+      $('lib-rescan-btn').style.display = 'none';
+      $('scan-status-text').textContent = 'Collecting components...';
+      $('scan-progress-bar').style.display = 'none';
       state.isScanRunning = true;
+      send('RESCAN');
     }
   });
   $('lib-cancel-btn').addEventListener('click', () => {
