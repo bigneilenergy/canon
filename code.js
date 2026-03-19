@@ -550,6 +550,7 @@ async function handleGetSelection() {
 
   const payload = {
     name: master.name,
+    csn: isVariant ? master.parent.name : null,
     status: data.s || 'draft',
     fields,
     replacedBy: data.rb || '',

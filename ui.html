@@ -208,8 +208,22 @@ html, body {
 
 /* ── Component header section ───────────────────────────────────────────────── */
 #comp-header {
+  position: sticky;
+  top: 0;
+  z-index: 10;
+  background: var(--bg);
   padding: 12px 14px;
   border-bottom: 1px solid var(--border);
+}
+.comp-csn-name {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text);
+  margin-bottom: 2px;
+}
+.comp-variant-props {
+  font-size: 11px;
+  color: var(--text-sub);
 }
 .comp-name-row {
   display: flex;
@@ -1277,20 +1291,29 @@ html, body {
           </div>
           <!-- Component name section -->
           <div id="comp-header">
-            <div class="comp-name-row">
-              <input type="text" class="comp-name-input" id="comp-name-input" placeholder="Component name" />
-              <span class="conv-badge ok" id="conv-badge">✓</span>
+            <!-- Variant layout: component set name + variant properties -->
+            <div id="comp-header-variant" style="display:none;">
+              <div id="comp-csn-name" class="comp-csn-name"></div>
+              <div id="comp-variant-props" class="comp-variant-props"></div>
             </div>
-            <div style="display:flex;justify-content:flex-end">
-              <button class="btn btn-accent-ghost btn-sm" id="suggest-name-btn">◆ Suggest name</button>
-            </div>
-            <!-- Name suggestion preview -->
-            <div class="name-suggest-row" id="name-suggest-row">
-              <div class="name-suggest-preview">Suggested: <strong id="name-suggest-value">—</strong></div>
-              <div class="name-suggest-actions">
-                <button class="btn btn-secondary btn-sm" id="name-dismiss-btn">Dismiss</button>
-                <button class="btn btn-secondary btn-sm" id="name-edit-btn">Edit</button>
-                <button class="btn btn-primary btn-sm" id="name-apply-btn">Apply</button>
+
+            <!-- Non-variant layout: editable name input -->
+            <div id="comp-header-single">
+              <div class="comp-name-row">
+                <input type="text" class="comp-name-input" id="comp-name-input" placeholder="Component name" />
+                <span class="conv-badge ok" id="conv-badge">✓</span>
+              </div>
+              <div style="display:flex;justify-content:flex-end">
+                <button class="btn btn-accent-ghost btn-sm" id="suggest-name-btn">◆ Suggest name</button>
+              </div>
+              <!-- Name suggestion preview -->
+              <div class="name-suggest-row" id="name-suggest-row">
+                <div class="name-suggest-preview">Suggested: <strong id="name-suggest-value">—</strong></div>
+                <div class="name-suggest-actions">
+                  <button class="btn btn-secondary btn-sm" id="name-dismiss-btn">Dismiss</button>
+                  <button class="btn btn-secondary btn-sm" id="name-edit-btn">Edit</button>
+                  <button class="btn btn-primary btn-sm" id="name-apply-btn">Apply</button>
+                </div>
               </div>
             </div>
           </div>
@@ -1846,24 +1869,23 @@ function handleSelectionData(payload) {
 
   showAnnotateState('working');
 
-  // Name — variants are read-only (name controlled by component set)
-  $('comp-name-input').value = payload.name || '';
-  $('comp-name-input').disabled = !!payload.isVariant;
-  $('suggest-name-btn').style.display = payload.isVariant ? 'none' : '';
-  let variantNote = $('variant-name-note');
-  if (payload.isVariant) {
-    if (!variantNote) {
-      variantNote = document.createElement('div');
-      variantNote.id = 'variant-name-note';
-      variantNote.style.cssText = 'font-size:10px;color:var(--text-sub);margin-top:4px;';
-      variantNote.textContent = 'Variant name is controlled by component properties';
-      $('comp-name-input').parentNode.after(variantNote);
-    }
-    variantNote.style.display = '';
+  // Name — variants show component set name + properties; non-variants get editable input
+  if (payload.isVariant && payload.csn) {
+    $('comp-header-variant').style.display = '';
+    $('comp-header-single').style.display = 'none';
+    $('comp-csn-name').textContent = payload.csn;
+    $('comp-variant-props').textContent = payload.name;
   } else {
-    if (variantNote) variantNote.style.display = 'none';
+    $('comp-header-variant').style.display = 'none';
+    $('comp-header-single').style.display = '';
+    $('comp-name-input').value = payload.name || '';
+    $('comp-name-input').disabled = false;
+    $('suggest-name-btn').style.display = '';
     validateConvention(payload.name || '');
   }
+  // Clean up any legacy variant-name-note from previous sessions
+  const variantNote = $('variant-name-note');
+  if (variantNote) variantNote.style.display = 'none';
 
   // Fields
   FIELDS.forEach(f => {
