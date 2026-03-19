@@ -98,6 +98,12 @@ html, body {
   transition: background 0.15s, color 0.15s;
 }
 .header-btn:hover { background: rgba(255,255,255,0.06); color: var(--text); }
+#settings-btn svg {
+  transition: transform 0.4s cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+#settings-btn:hover svg {
+  transform: rotate(45deg);
+}
 
 /* ── Tabs ────────────────────────────────────────────────────────────────────── */
 #tabs {
@@ -291,11 +297,21 @@ html, body {
 .field-collapse-icon {
   font-size: 16px;
   color: var(--text-sub);
-  transition: transform 0.15s;
+  transition: transform 0.3s cubic-bezier(0.4, 0, 0.2, 1);
 }
 .field-section.collapsed .field-collapse-icon { transform: rotate(-90deg); }
-.field-body { padding: 0 14px 10px; }
-.field-section.collapsed .field-body { display: none; }
+.field-body {
+  padding: 0 14px 10px;
+  max-height: 600px;
+  overflow: hidden;
+  transition: max-height 0.3s cubic-bezier(0.4, 0, 0.2, 1), opacity 0.25s ease;
+  opacity: 1;
+}
+.field-section.collapsed .field-body {
+  max-height: 0;
+  opacity: 0;
+  padding-bottom: 0;
+}
 .field-textarea {
   width: 100%;
   background: var(--divider);
@@ -708,10 +724,19 @@ html, body {
 .lib-section-collapse {
   font-size: 10px;
   color: var(--text-sub);
-  transition: transform 0.15s;
+  transition: transform 0.3s cubic-bezier(0.4, 0, 0.2, 1);
 }
 .lib-section.collapsed .lib-section-collapse { transform: rotate(-90deg); }
-.lib-section.collapsed .lib-section-body { display: none; }
+.lib-section-body {
+  max-height: 2000px;
+  overflow: hidden;
+  transition: max-height 0.3s cubic-bezier(0.4, 0, 0.2, 1), opacity 0.25s ease;
+  opacity: 1;
+}
+.lib-section.collapsed .lib-section-body {
+  max-height: 0;
+  opacity: 0;
+}
 .lib-group-header {
   padding: 10px 14px 2px;
   font-size: 9px;
