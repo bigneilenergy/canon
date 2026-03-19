@@ -670,26 +670,10 @@ html, body {
   padding: 40px 24px;
 }
 #lib-scanning {
-  padding: 12px 14px;
-  font-size: 11px;
-  color: var(--text-sub);
   display: none;
-}
-.scan-progress {
-  display: flex;
+  flex-direction: column;
   align-items: center;
-  gap: 8px;
-  font-size: 11px;
-  color: var(--text-sub);
-}
-.scan-spinner {
-  width: 12px;
-  height: 12px;
-  border: 2px solid rgba(255,255,255,0.1);
-  border-top-color: var(--accent);
-  border-radius: 50%;
-  animation: spin 0.8s linear infinite;
-  flex-shrink: 0;
+  gap: 12px;
 }
 .lib-last-scan {
   padding: 6px 14px;
@@ -1189,9 +1173,6 @@ html, body {
   50%  { border-color: rgba(245,166,35,0.8); }
   100% { border-color: rgba(245,166,35,0.2); }
 }
-@keyframes spin {
-  to { transform: rotate(360deg); }
-}
 </style>
 </head>
 <body>
@@ -1384,15 +1365,25 @@ html, body {
           <button class="btn btn-primary" id="lib-scan-btn" style="width:140px">Scan file</button>
         </div>
         <!-- Scanning -->
-        <div id="lib-scanning">
-          <div class="scan-progress">
-            <div class="scan-spinner"></div>
-            <span id="scan-status-text">Scanning...</span>
-            <button id="gen-cancel-btn" class="gen-cancel-btn" style="display:none">Cancel</button>
+        <div id="lib-scanning" style="padding:24px 14px;">
+          <div style="position:relative; width:96px; height:96px;">
+            <svg width="96" height="96" viewBox="0 0 96 96" style="position:absolute;top:0;left:0;">
+              <circle cx="48" cy="48" r="40" fill="none" stroke="rgba(255,255,255,0.08)" stroke-width="3"/>
+              <circle id="scan-ring" cx="48" cy="48" r="40" fill="none"
+                stroke="var(--accent)" stroke-width="3"
+                stroke-linecap="round"
+                stroke-dasharray="251.3"
+                stroke-dashoffset="251.3"
+                transform="rotate(-90 48 48)"
+                style="transition: stroke-dashoffset 0.4s ease;"/>
+            </svg>
+            <div style="position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;">
+              <span id="scan-ring-pct" style="font-size:28px;font-weight:700;color:rgba(255,255,255,0.9);line-height:1;">0</span>
+              <span style="font-size:11px;color:rgba(255,255,255,0.4);margin-top:1px;">%</span>
+            </div>
           </div>
-          <div id="scan-progress-bar" style="display:none; margin-top:8px; height:2px; background:rgba(255,255,255,0.08); border-radius:1px; overflow:hidden;">
-            <div id="scan-progress-bar-fill" style="height:100%; width:0%; background:var(--accent); border-radius:1px; transition:width 0.3s ease;"></div>
-          </div>
+          <span id="scan-status-text" style="font-size:11px;color:rgba(255,255,255,0.4);text-align:center;">Collecting components...</span>
+          <button id="gen-cancel-btn" class="gen-cancel-btn" style="display:none;">Cancel</button>
         </div>
         <!-- Results -->
         <div id="lib-results" style="display:none">
@@ -1711,10 +1702,11 @@ window.onmessage = (event) => {
     case 'SELECTION_MULTIPLE':  handleSelectionMultiple(msg.count);   break;
     case 'SELECTION_COMPONENT_SET': handleCompSet(msg.variants, msg.setName); break;
     case 'SCAN_COLLECTING':
-      $('lib-scanning').style.display = 'block';
+      $('lib-scanning').style.display = 'flex';
       state.isScanRunning = true;
       $('scan-status-text').textContent = 'Collecting components...';
-      $('scan-progress-bar').style.display = 'none';
+      $('scan-ring-pct').textContent = '0';
+      $('scan-ring').style.strokeDashoffset = '251.3';
       break;
     case 'SCAN_PROGRESS':       handleScanProgress(msg.found, msg.total); break;
     case 'SCAN_COMPLETE':       handleScanComplete(msg.payload);      break;
@@ -2203,26 +2195,28 @@ function handleRenameConfirmed(newName) {
 // ── Library handlers ──────────────────────────────────────────────────────────
 function handleScanProgress(found, total) {
   $('lib-first-use').style.display = 'none';
-  $('lib-scanning').style.display = 'block';
+  $('lib-scanning').style.display = 'flex';
   $('lib-results').style.display = 'none';
   $('lib-cancel-btn').style.display = 'inline-block';
   $('lib-rescan-btn').style.display = 'none';
   state.isScanRunning = true;
   if (total && total > 0) {
     const pct = Math.round((found / total) * 100);
-    $('scan-status-text').textContent = 'Scanning ' + found + ' of ' + total + ' components';
-    $('scan-progress-bar-fill').style.width = pct + '%';
-    $('scan-progress-bar').style.display = 'block';
+    $('scan-status-text').textContent = 'Scanning ' + found + ' of ' + total;
+    $('scan-ring-pct').textContent = pct;
+    const circumference = 251.3;
+    $('scan-ring').style.strokeDashoffset = circumference - (pct / 100) * circumference;
   } else {
     $('scan-status-text').textContent = 'Scanning...';
+    $('scan-ring-pct').textContent = '0';
   }
 }
 
 function handleScanComplete(payload) {
   state.scanData = payload;
   state.isScanRunning = false;
-  $('scan-progress-bar').style.display = 'none';
-  $('scan-progress-bar-fill').style.width = '0%';
+  $('scan-ring').style.strokeDashoffset = '251.3';
+  $('scan-ring-pct').textContent = '0';
   $('lib-scanning').style.display = 'none';
   $('lib-cancel-btn').style.display = 'none';
   $('lib-rescan-btn').style.display = '';
@@ -2237,8 +2231,8 @@ function handleScanComplete(payload) {
 
 function handleScanCancelled() {
   state.isScanRunning = false;
-  $('scan-progress-bar').style.display = 'none';
-  $('scan-progress-bar-fill').style.width = '0%';
+  $('scan-ring').style.strokeDashoffset = '251.3';
+  $('scan-ring-pct').textContent = '0';
   $('lib-scanning').style.display = 'none';
   $('lib-cancel-btn').style.display = 'none';
   $('lib-rescan-btn').style.display = '';
@@ -2459,7 +2453,7 @@ function groupItems(items) {
 function handleBatchProgress(current, total) {
   state.isBatchRunning = true;
   $('scan-status-text').textContent = 'Generating suggestions... ' + current + ' of ' + total;
-  $('lib-scanning').style.display = 'block';
+  $('lib-scanning').style.display = 'flex';
   $('lib-results').style.display = 'none';
   // Show inline cancel for batch; hide header cancel (which is for scan phase)
   $('gen-cancel-btn').style.display = '';
@@ -2775,9 +2769,10 @@ function bindEvents() {
 
   // Library
   $('lib-scan-btn').addEventListener('click', () => {
-    $('lib-scanning').style.display = 'block';
+    $('lib-scanning').style.display = 'flex';
     $('scan-status-text').textContent = 'Collecting components...';
-    $('scan-progress-bar').style.display = 'none';
+    $('scan-ring-pct').textContent = '0';
+    $('scan-ring').style.strokeDashoffset = '251.3';
     state.isScanRunning = true;
     send('RUN_SCAN');
   });
@@ -2791,16 +2786,17 @@ function bindEvents() {
       send('RESUME_BATCH', { nodeIds: undocIds });
       state.isBatchRunning = true;
       $('lib-results').style.display = 'none';
-      $('lib-scanning').style.display = 'block';
+      $('lib-scanning').style.display = 'flex';
       $('lib-rescan-btn').style.display = 'none';
       $('scan-status-text').textContent = 'Resuming suggestions...';
       $('gen-cancel-btn').style.display = '';
     } else {
       $('lib-results').style.display = 'none';
-      $('lib-scanning').style.display = 'block';
+      $('lib-scanning').style.display = 'flex';
       $('lib-rescan-btn').style.display = 'none';
       $('scan-status-text').textContent = 'Collecting components...';
-      $('scan-progress-bar').style.display = 'none';
+      $('scan-ring-pct').textContent = '0';
+      $('scan-ring').style.strokeDashoffset = '251.3';
       state.isScanRunning = true;
       send('RESCAN');
     }
@@ -2838,7 +2834,7 @@ function bindEvents() {
       .map(i => i.id);
     state.isBatchRunning = true;
     $('lib-results').style.display = 'none';
-    $('lib-scanning').style.display = 'block';
+    $('lib-scanning').style.display = 'flex';
     $('lib-rescan-btn').style.display = 'none';
     $('scan-status-text').textContent = 'Generating suggestions...';
     $('gen-cancel-btn').style.display = '';
