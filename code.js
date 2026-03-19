@@ -547,9 +547,11 @@ async function handleGetSelection() {
   };
 
   const isVariant = !!(master.parent && master.parent.type === 'COMPONENT_SET');
+  const settings = readSettings();
 
   const payload = {
     name: master.name,
+    dn: displayName(master.name, settings),
     csn: isVariant ? master.parent.name : null,
     status: data.s || 'draft',
     fields,

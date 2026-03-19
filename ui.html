@@ -8,6 +8,7 @@
 /* ── Reset ─────────────────────────────────────────────────────────────────── */
 *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
 button { cursor: pointer; font-family: inherit; border: none; outline: none; }
+button svg, a svg { pointer-events: none; }
 input, textarea, select { font-family: inherit; outline: none; }
 a { color: inherit; text-decoration: none; }
 
@@ -187,7 +188,7 @@ html, body {
   border-bottom: 1px solid rgba(245,166,35,0.2);
   flex-shrink: 0;
 }
-.stale-title { font-size: 11px; font-weight: 600; color: var(--accent); }
+.stale-title { font-size: 11px; font-weight: 600; color: var(--accent); display: flex; align-items: center; gap: 4px; }
 .stale-sub { font-size: 10px; color: var(--text-sub); }
 .stale-actions { display: flex; gap: 6px; }
 
@@ -275,7 +276,7 @@ html, body {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 10px 14px 0;
+  padding: 10px 14px;
   cursor: pointer;
   user-select: none;
 }
@@ -285,14 +286,15 @@ html, body {
   letter-spacing: 0.06em;
   color: var(--text-sub);
   text-transform: uppercase;
+  flex: 1;
 }
 .field-collapse-icon {
-  font-size: 10px;
+  font-size: 16px;
   color: var(--text-sub);
   transition: transform 0.15s;
 }
 .field-section.collapsed .field-collapse-icon { transform: rotate(-90deg); }
-.field-body { padding: 6px 14px 10px; }
+.field-body { padding: 0 14px 10px; }
 .field-section.collapsed .field-body { display: none; }
 .field-textarea {
   width: 100%;
@@ -334,12 +336,10 @@ html, body {
   font-weight: 500;
   color: var(--accent);
   background: transparent;
-  padding: 3px 7px;
+  padding: 2px 6px;
   border-radius: var(--radius);
   border: 1px solid rgba(245,166,35,0.3);
-  margin-left: auto;
-  display: block;
-  margin-top: 5px;
+  flex-shrink: 0;
   transition: background 0.15s;
 }
 .field-suggest-btn:hover { background: var(--accent-sub); }
@@ -356,57 +356,37 @@ html, body {
   min-height: 36px;
 }
 
-/* ── Status section ─────────────────────────────────────────────────────────── */
-#status-section {
-  padding: 12px 14px;
-  border-bottom: 1px solid var(--border);
-}
-.status-label {
-  font-size: 10px;
-  font-weight: 600;
-  letter-spacing: 0.06em;
-  color: var(--text-sub);
-  text-transform: uppercase;
-  margin-bottom: 8px;
-}
-.status-options {
+/* ── Status pills ───────────────────────────────────────────────────────────── */
+.status-pill-row {
   display: flex;
-  flex-direction: column;
-  gap: 5px;
+  gap: 4px;
+  margin-top: 8px;
 }
-.status-option {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  cursor: pointer;
-  padding: 4px 6px;
-  border-radius: var(--radius);
-  transition: background 0.15s;
-}
-.status-option:hover { background: rgba(255,255,255,0.04); }
-.status-option input[type="radio"] { accent-color: var(--accent); }
-.status-option-label {
-  font-size: 11px;
-  color: var(--text);
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-.status-pill {
+.status-pill-opt {
+  flex: 1;
+  text-align: center;
   font-size: 9px;
   font-weight: 600;
-  padding: 2px 6px;
+  padding: 3px 4px;
   border-radius: 99px;
-  letter-spacing: 0.04em;
+  cursor: pointer;
+  border: 1px solid transparent;
+  transition: all 0.15s;
+  opacity: 0.4;
+  white-space: nowrap;
+  background: transparent;
 }
-.status-pill.draft    { background: var(--divider); color: var(--text-sub); }
-.status-pill.review   { background: var(--accent-sub); color: var(--accent); }
-.status-pill.ready    { background: var(--green-bg); color: var(--green-text); }
-.status-pill.deprecated { background: var(--red-bg); color: var(--red-text); }
+.status-pill-opt:hover { opacity: 0.7; }
+.status-pill-opt:disabled { opacity: 0.2; cursor: not-allowed; }
+.status-pill-opt.draft      { background: var(--divider); color: var(--text-sub); border-color: rgba(255,255,255,0.08); }
+.status-pill-opt.review     { background: var(--accent-sub); color: var(--accent); border-color: rgba(245,166,35,0.2); }
+.status-pill-opt.ready      { background: var(--green-bg); color: var(--green-text); border-color: rgba(52,199,89,0.2); }
+.status-pill-opt.deprecated { background: var(--red-bg); color: var(--red-text); border-color: rgba(255,69,58,0.15); }
+.status-pill-opt.active     { opacity: 1; }
 #replaced-by-row {
   display: none;
-  margin-top: 8px;
-  padding: 0 6px;
+  padding: 8px 14px;
+  border-bottom: 1px solid var(--border);
 }
 .replaced-by-input {
   width: 100%;
@@ -924,9 +904,10 @@ html, body {
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: var(--radius);
-  font-size: 9px;
   color: var(--text-sub);
-  text-align: center;
+  display: flex;
+  align-items: center;
+  justify-content: center;
   cursor: pointer;
   transition: border-color 0.15s, color 0.15s;
 }
@@ -1201,7 +1182,7 @@ html, body {
   <div id="header">
     <span class="header-wordmark">◆ canon</span>
     <span class="header-conv" id="header-conv">Convention: Slash</span>
-    <button class="header-btn" id="settings-btn" title="Settings">⚙</button>
+    <button class="header-btn" id="settings-btn" title="Settings"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z"/><circle cx="12" cy="12" r="3"/></svg></button>
   </div>
 
   <!-- ── Tabs ────────────────────────────────────────────────────────────── -->
@@ -1223,7 +1204,7 @@ html, body {
       <!-- Stale banner -->
       <div id="stale-banner">
         <div>
-          <div class="stale-title">⚠ Component updated since last documented</div>
+          <div class="stale-title"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M10.29 3.86L1.82 18a2 2 0 001.71 3h16.94a2 2 0 001.71-3L13.71 3.86a2 2 0 00-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg> Component updated since last documented</div>
           <div class="stale-sub" id="stale-days">Last documented — days ago</div>
         </div>
         <div class="stale-actions">
@@ -1295,13 +1276,19 @@ html, body {
             <div id="comp-header-variant" style="display:none;">
               <div id="comp-csn-name" class="comp-csn-name"></div>
               <div id="comp-variant-props" class="comp-variant-props"></div>
+              <div class="status-pill-row" id="status-pill-row-variant">
+                <button class="status-pill-opt draft active" data-status="draft">Draft</button>
+                <button class="status-pill-opt review" data-status="review">In Review</button>
+                <button class="status-pill-opt ready" data-status="ready">Ready</button>
+                <button class="status-pill-opt deprecated" data-status="deprecated">Deprecated</button>
+              </div>
             </div>
 
             <!-- Non-variant layout: editable name input -->
             <div id="comp-header-single">
               <div class="comp-name-row">
                 <input type="text" class="comp-name-input" id="comp-name-input" placeholder="Component name" />
-                <span class="conv-badge ok" id="conv-badge">✓</span>
+                <span class="conv-badge ok" id="conv-badge"></span>
               </div>
               <div style="display:flex;justify-content:flex-end">
                 <button class="btn btn-accent-ghost btn-sm" id="suggest-name-btn">◆ Suggest name</button>
@@ -1315,38 +1302,23 @@ html, body {
                   <button class="btn btn-primary btn-sm" id="name-apply-btn">Apply</button>
                 </div>
               </div>
+              <div class="status-pill-row" id="status-pill-row-single">
+                <button class="status-pill-opt draft active" data-status="draft">Draft</button>
+                <button class="status-pill-opt review" data-status="review">In Review</button>
+                <button class="status-pill-opt ready" data-status="ready">Ready</button>
+                <button class="status-pill-opt deprecated" data-status="deprecated">Deprecated</button>
+              </div>
             </div>
+          </div>
+
+          <!-- Replaced-by input (shown when status = deprecated) -->
+          <div id="replaced-by-row">
+            <input type="text" class="replaced-by-input" id="replaced-by-input" placeholder="Replaced by: component name" />
           </div>
 
           <!-- Documentation fields -->
           <div id="doc-fields">
             <!-- fields injected by renderDocFields() -->
-          </div>
-
-          <!-- Status section -->
-          <div id="status-section">
-            <div class="status-label">Status</div>
-            <div class="status-options">
-              <label class="status-option">
-                <input type="radio" name="status" value="draft" checked />
-                <span class="status-option-label">Draft <span class="status-pill draft">Draft</span></span>
-              </label>
-              <label class="status-option">
-                <input type="radio" name="status" value="review" />
-                <span class="status-option-label">In Review <span class="status-pill review">In Review</span></span>
-              </label>
-              <label class="status-option">
-                <input type="radio" name="status" value="ready" />
-                <span class="status-option-label">Ready for Handoff <span class="status-pill ready">Ready</span></span>
-              </label>
-              <label class="status-option">
-                <input type="radio" name="status" value="deprecated" />
-                <span class="status-option-label">Deprecated <span class="status-pill deprecated">Deprecated</span></span>
-              </label>
-            </div>
-            <div id="replaced-by-row">
-              <input type="text" class="replaced-by-input" id="replaced-by-input" placeholder="Replaced by: component name" />
-            </div>
           </div>
 
         </div><!-- /comp-working -->
@@ -1425,7 +1397,7 @@ html, body {
   <div id="settings-drawer">
     <div class="settings-header">
       <span class="settings-title">Settings</span>
-      <button class="header-btn" id="settings-close-btn">✕</button>
+      <button class="header-btn" id="settings-close-btn"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg></button>
     </div>
     <div class="settings-scroll">
 
@@ -1549,15 +1521,15 @@ html, body {
       <div class="settings-section">
         <div class="settings-section-title">Thumbnail Badge</div>
         <div class="badge-grid" id="badge-pos-grid">
-          <button class="badge-pos-btn" data-pos="top-left">↖</button>
-          <button class="badge-pos-btn" data-pos="top-center">↑</button>
-          <button class="badge-pos-btn" data-pos="top-right">↗</button>
-          <button class="badge-pos-btn" data-pos="mid-left">←</button>
+          <button class="badge-pos-btn" data-pos="top-left"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><line x1="17" y1="17" x2="7" y2="7"/><polyline points="7 17 7 7 17 7"/></svg></button>
+          <button class="badge-pos-btn" data-pos="top-center"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="19" x2="12" y2="5"/><polyline points="5 12 12 5 19 12"/></svg></button>
+          <button class="badge-pos-btn" data-pos="top-right"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><line x1="7" y1="17" x2="17" y2="7"/><polyline points="7 7 17 7 17 17"/></svg></button>
+          <button class="badge-pos-btn" data-pos="mid-left"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><line x1="19" y1="12" x2="5" y2="12"/><polyline points="12 19 5 12 12 5"/></svg></button>
           <button class="badge-pos-btn" data-pos="center">·</button>
-          <button class="badge-pos-btn" data-pos="mid-right">→</button>
-          <button class="badge-pos-btn" data-pos="bot-left">↙</button>
-          <button class="badge-pos-btn" data-pos="bot-center">↓</button>
-          <button class="badge-pos-btn active" data-pos="bot-right">↘</button>
+          <button class="badge-pos-btn" data-pos="mid-right"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><line x1="5" y1="12" x2="19" y2="12"/><polyline points="12 5 19 12 12 19"/></svg></button>
+          <button class="badge-pos-btn" data-pos="bot-left"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><line x1="17" y1="7" x2="7" y2="17"/><polyline points="17 17 7 17 7 7"/></svg></button>
+          <button class="badge-pos-btn" data-pos="bot-center"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="5" x2="12" y2="19"/><polyline points="19 12 12 19 5 12"/></svg></button>
+          <button class="badge-pos-btn active" data-pos="bot-right"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><line x1="7" y1="7" x2="17" y2="17"/><polyline points="17 7 17 17 7 17"/></svg></button>
         </div>
         <div class="badge-margin-row">
           <span class="badge-margin-label">Margin:</span>
@@ -1653,6 +1625,24 @@ const state = {
   partialState: null,        // { completed, total, lastIndex } when a batch was cancelled
   isBatchRunning: false,
   pendingRenames: [],
+};
+
+// ── SVG icon strings ─────────────────────────────────────────────────────────
+const ICONS = {
+  chevronDown:   '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>',
+  gear:          '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z"/><circle cx="12" cy="12" r="3"/></svg>',
+  warning:       '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M10.29 3.86L1.82 18a2 2 0 001.71 3h16.94a2 2 0 001.71-3L13.71 3.86a2 2 0 00-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>',
+  check:         '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>',
+  x:             '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>',
+  star:          '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>',
+  arrowLeft:     '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><line x1="19" y1="12" x2="5" y2="12"/><polyline points="12 19 5 12 12 5"/></svg>',
+  arrowRight:    '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><line x1="5" y1="12" x2="19" y2="12"/><polyline points="12 5 19 12 12 19"/></svg>',
+  arrowUp:       '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="19" x2="12" y2="5"/><polyline points="5 12 12 5 19 12"/></svg>',
+  arrowDown:     '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="5" x2="12" y2="19"/><polyline points="19 12 12 19 5 12"/></svg>',
+  arrowUpLeft:   '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><line x1="17" y1="17" x2="7" y2="7"/><polyline points="7 17 7 7 17 7"/></svg>',
+  arrowUpRight:  '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><line x1="7" y1="17" x2="17" y2="7"/><polyline points="7 7 17 7 17 17"/></svg>',
+  arrowDownLeft: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><line x1="17" y1="7" x2="7" y2="17"/><polyline points="17 17 7 17 7 7"/></svg>',
+  arrowDownRight:'<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><line x1="7" y1="7" x2="17" y2="17"/><polyline points="17 7 17 17 7 17"/></svg>',
 };
 
 // ── Field definitions ────────────────────────────────────────────────────────
@@ -1842,10 +1832,21 @@ function handleCompSet(variants, setName) {
       sel.appendChild(opt);
     });
     const first = variants[0];
-    $('compset-suggested-btn').textContent = '★ ' + (first.name || first);
+    $('compset-suggested-btn').innerHTML = ICONS.star + ' ' + (first.name || first);
     $('compset-suggested-btn').dataset.nodeId = first.id || first;
   }
   setAnnotateFooterEnabled(false);
+}
+
+// ── Status pills ──────────────────────────────────────────────────────────────
+function updateStatusChip(status) {
+  const s = status || 'draft';
+  state.currentStatus = s;
+  document.querySelectorAll('.status-pill-opt').forEach(b => {
+    b.classList.toggle('active', b.dataset.status === s);
+  });
+  const rbRow = $('replaced-by-row');
+  if (rbRow) rbRow.style.display = s === 'deprecated' ? 'block' : 'none';
 }
 
 function handleSelectionData(payload) {
@@ -1874,7 +1875,7 @@ function handleSelectionData(payload) {
     $('comp-header-variant').style.display = '';
     $('comp-header-single').style.display = 'none';
     $('comp-csn-name').textContent = payload.csn;
-    $('comp-variant-props').textContent = payload.name;
+    $('comp-variant-props').textContent = payload.dn || payload.name;
   } else {
     $('comp-header-variant').style.display = 'none';
     $('comp-header-single').style.display = '';
@@ -1930,9 +1931,7 @@ function handleSelectionData(payload) {
   if (slSection) slSection.style.display = payload.hasSlots === false && !hasSlots ? 'none' : '';
 
   // Status
-  const statusInputs = document.querySelectorAll('input[name="status"]');
-  statusInputs.forEach(r => { r.checked = r.value === state.currentStatus; });
-  $('replaced-by-row').style.display = state.currentStatus === 'deprecated' ? 'block' : 'none';
+  updateStatusChip(state.currentStatus);
   if (payload.replacedBy) $('replaced-by-input').value = payload.replacedBy;
 
   setAnnotateFooterEnabled(!state.isViewer);
@@ -1968,7 +1967,7 @@ function renderDocFields() {
     header.className = 'field-header';
     header.innerHTML = `
       <span class="field-label">${f.label}</span>
-      <span class="field-collapse-icon">▾</span>
+      <span class="field-collapse-icon">${ICONS.chevronDown}</span>
     `;
     header.addEventListener('click', () => {
       section.classList.toggle('collapsed');
@@ -2016,13 +2015,11 @@ function renderDocFields() {
     charCount.className = 'char-count';
     charCount.id = 'char-count-' + f.key;
 
-    footer.appendChild(chip);
-    footer.appendChild(charCount);
+    const footerRight = document.createElement('div');
+    footerRight.style.cssText = 'display:flex;align-items:center;gap:6px;';
+    footerRight.appendChild(charCount);
 
-    body.appendChild(ta);
-    body.appendChild(footer);
-
-    // Suggest button — suppressed for noSuggest fields (e.g. tok, evolutionNotes)
+    // Suggest button — inside footer, right-aligned; suppressed for noSuggest fields
     if (!f.noSuggest) {
       const suggestBtn = document.createElement('button');
       suggestBtn.className = 'field-suggest-btn';
@@ -2033,8 +2030,14 @@ function renderDocFields() {
       suggestBtn.addEventListener('click', () => {
         startFieldSuggest(f.key);
       });
-      body.appendChild(suggestBtn);
+      footerRight.appendChild(suggestBtn);
     }
+
+    footer.appendChild(chip);
+    footer.appendChild(footerRight);
+
+    body.appendChild(ta);
+    body.appendChild(footer);
 
     // Framework-only note — shown when no framework is set, hidden when one is
     if (f.frameworkOnly) {
@@ -2135,7 +2138,7 @@ function handleAiError(code, message) {
     if (state.fieldGenerating[f.key]) stopFieldSuggest(f.key);
   });
   // Inline error (simple approach: brief toast)
-  showToast('⚠ ' + (message || 'Suggestion failed'), 'error');
+  showToast('! ' + (message || 'Suggestion failed'), 'error');
 }
 
 // ── Stale detection ──────────────────────────────────────────────────────────
@@ -2264,7 +2267,7 @@ function renderLibSection(title, items, type, collapsed) {
     <span class="lib-section-title">${title}</span>
     <span style="display:flex;align-items:center;gap:6px">
       <span class="lib-section-count">(${items.length})</span>
-      <span class="lib-section-collapse">▾</span>
+      <span class="lib-section-collapse">${ICONS.chevronDown}</span>
     </span>
   `;
   header.addEventListener('click', () => section.classList.toggle('collapsed'));
@@ -2357,7 +2360,7 @@ function renderOrphanedSection(orphaned) {
     <span class="lib-section-title">Orphaned Annotations</span>
     <span style="display:flex;align-items:center;gap:6px">
       <span class="lib-section-count">(${orphaned.length})</span>
-      <span class="lib-section-collapse">▾</span>
+      <span class="lib-section-collapse">${ICONS.chevronDown}</span>
     </span>
   `;
   header.addEventListener('click', () => section.classList.toggle('collapsed'));
@@ -2489,7 +2492,7 @@ function validateConvention(name) {
   if (conv === 'camel')  compliant = /^[A-Z][a-zA-Z0-9]*$/.test(name);
   if (conv === 'custom') compliant = pat ? name.indexOf(pat.split('_')[1] || '_') > -1 : true;
   const badge = $('conv-badge');
-  badge.textContent = compliant ? '✓' : '⚠';
+  badge.innerHTML = compliant ? ICONS.check : ICONS.warning;
   badge.className = 'conv-badge ' + (compliant ? 'ok' : 'warn');
 }
 
@@ -2710,12 +2713,12 @@ function bindEvents() {
     validateConvention(e.target.value);
   });
 
-  // Status radios
-  document.querySelectorAll('input[name="status"]').forEach(r => {
-    r.addEventListener('change', () => {
-      state.currentStatus = r.value;
-      $('replaced-by-row').style.display = r.value === 'deprecated' ? 'block' : 'none';
-      send('SET_STATUS', { status: r.value });
+  // Status pills
+  document.querySelectorAll('.status-pill-opt').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const status = btn.dataset.status;
+      updateStatusChip(status);
+      send('SET_STATUS', { status });
     });
   });
 
@@ -3046,7 +3049,7 @@ function renderSystemsList() {
       <div class="sys-dot" style="background:${sys.color}"></div>
       <div class="sys-name">${sys.name}</div>
       <div class="sys-status-tag">${sys.status}</div>
-      <button class="sys-remove-btn" data-idx="${idx}">✕</button>
+      <button class="sys-remove-btn" data-idx="${idx}">${ICONS.x}</button>
     `;
     item.querySelector('.sys-remove-btn').addEventListener('click', () => {
       state.systems.splice(idx, 1);
@@ -3084,8 +3087,8 @@ function setAnnotateReadOnly(on) {
   // Disable rename input
   const nameInput = $('comp-name-input');
   if (nameInput) nameInput.disabled = on;
-  // Disable status radios
-  document.querySelectorAll('input[name="status"]').forEach(r => { r.disabled = on; });
+  // Disable status pills
+  document.querySelectorAll('.status-pill-opt').forEach(b => { b.disabled = on; });
   // Hide suggest-name btn
   const snb = $('suggest-name-btn');
   if (snb) snb.style.display = on ? 'none' : '';
@@ -3452,7 +3455,7 @@ function showToast(msg, type) {
 }
 
 function showError(msg) {
-  showToast('⚠ ' + msg, 'error');
+  showToast('! ' + msg, 'error');
 }
 
 // ── Utilities ─────────────────────────────────────────────────────────────────
