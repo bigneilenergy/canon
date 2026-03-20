@@ -309,6 +309,7 @@ figma.ui.onmessage = async (msg) => {
     case 'BATCH_SUGGEST':          await handleBatchSuggest(msg);              break;
     case 'SYNC_BADGES':            await handleSyncBadges();                   break;
     case 'APPLY_RENAMES':          await handleApplyRenames(msg);              break;
+    case 'SAVE_METRICS_COLLAPSED': figma.clientStorage.setAsync('canonMetricsCollapsed', msg.value === true); break;
     default:
       console.warn('[canon] Unknown message type:', msg.type);
   }
@@ -322,7 +323,7 @@ figma.on('selectionchange', async () => {
 // ── PHASE 4: Init + onboarding logic ─────────────────────────────────────────
 
 async function handleInit() {
-  const [seatType, provider, apiKey, scanState, scanCompletedCount, scanTotalCount, scanLastIndex] = await Promise.all([
+  const [seatType, provider, apiKey, scanState, scanCompletedCount, scanTotalCount, scanLastIndex, metricsCollapsed] = await Promise.all([
     detectSeatType(),
     figma.clientStorage.getAsync('canonProvider'),
     figma.clientStorage.getAsync('canonApiKey'),
@@ -330,6 +331,7 @@ async function handleInit() {
     figma.clientStorage.getAsync('canonScanCompletedCount'),
     figma.clientStorage.getAsync('canonScanTotalCount'),
     figma.clientStorage.getAsync('canonScanLastIndex'),
+    figma.clientStorage.getAsync('canonMetricsCollapsed'),
   ]);
 
   const settings = readSettings();
@@ -369,8 +371,9 @@ async function handleInit() {
       isViewer: seatType === 'viewer',
       scanData,
       partialState,
-      pendingRenames, // [{frameId, currentName, proposedName}] — may be empty
-      hasBadge,       // true → show "Update badge"; false → show "Place badge"
+      pendingRenames,      // [{frameId, currentName, proposedName}] — may be empty
+      hasBadge,            // true → show "Update badge"; false → show "Place badge"
+      metricsCollapsed: metricsCollapsed === true,
     },
   });
 
@@ -2002,7 +2005,15 @@ async function performScan(force) {
       // Count instances
       item.instanceCount = 0; // Would need full traversal; skip for perf
     }
-    if (item.doc) item.score = computeHealthScore(comp, data);
+    if (item.doc) {
+      item.desc     = !!(data.designRationale && data.designRationale.length > 0);
+      item.usage    = !!(data.wtu && data.wtu.length > 0) || !!(data.wntu && data.wntu.length > 0);
+      item.props    = !!(data.vg && data.vg.length > 0);
+      item.anatomy  = !!(data.sl && data.sl.length > 0);
+      item.code     = !!(data.a11y && data.a11y.length > 0);
+      item.rationale = !!(data.con && data.con.length > 0);
+      item.score    = computeHealthScore(comp, data);
+    }
     items.push(item);
 
     // Emit progress every 50 components and on the last one
@@ -3523,6 +3534,7 @@ async function handleResetAll() {
   // Clear clientStorage
   await figma.clientStorage.setAsync('canonProvider', '');
   await figma.clientStorage.setAsync('canonApiKey', '');
+  await figma.clientStorage.setAsync('canonMetricsCollapsed', false);
 
   figma.commitUndo();
   figma.ui.postMessage({ type: 'RESET_COMPLETE' });
