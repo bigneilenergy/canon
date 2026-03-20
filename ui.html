@@ -1718,6 +1718,8 @@ window.onmessage = (event) => {
       $('scan-status-text').textContent = 'Collecting components...';
       $('scan-ring-pct').textContent = '0';
       $('scan-ring').style.strokeDashoffset = '251.3';
+      $('lib-cancel-btn').style.display = 'inline-block';
+      $('lib-rescan-btn').style.display = 'none';
       break;
     case 'SCAN_PROGRESS':       handleScanProgress(msg.found, msg.total); break;
     case 'SCAN_COMPLETE':       handleScanComplete(msg.payload);      break;
@@ -2231,6 +2233,7 @@ function handleScanComplete(payload) {
   $('scan-ring').style.strokeDashoffset = '0';
   $('scan-status-text').textContent = 'Scan complete';
   $('lib-cancel-btn').style.display = 'none';
+  $('lib-rescan-btn').style.display = '';
   // Cancel any in-flight completion timer (e.g. back-to-back scans)
   if (state.scanCompleteTimer) { clearTimeout(state.scanCompleteTimer); state.scanCompleteTimer = null; }
   // Hold for at least 600ms from when the ring appeared, then fade out
@@ -2248,7 +2251,6 @@ function handleScanComplete(payload) {
       $('scan-ring-pct').textContent = '0';
       state.isScanRunning = false;
       state.scanCompleteTimer = null;
-      $('lib-rescan-btn').style.display = '';
       renderLibraryResults();
       if (payload.pendingRenames && payload.pendingRenames.length > 0) {
         showRenameBanner(payload.pendingRenames);
@@ -2806,6 +2808,8 @@ function bindEvents() {
     $('scan-status-text').textContent = 'Collecting components...';
     $('scan-ring-pct').textContent = '0';
     $('scan-ring').style.strokeDashoffset = '251.3';
+    $('lib-cancel-btn').style.display = 'inline-block';
+    $('lib-rescan-btn').style.display = 'none';
     state.isScanRunning = true;
     state.scanStartTime = Date.now();
     send('RUN_SCAN');
@@ -2828,6 +2832,7 @@ function bindEvents() {
       $('lib-results').style.display = 'none';
       $('lib-scanning').style.display = 'flex';
       $('lib-rescan-btn').style.display = 'none';
+      $('lib-cancel-btn').style.display = 'inline-block';
       $('scan-status-text').textContent = 'Collecting components...';
       $('scan-ring-pct').textContent = '0';
       $('scan-ring').style.strokeDashoffset = '251.3';
