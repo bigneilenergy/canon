@@ -631,13 +631,14 @@ html, body {
 /* ── Coverage / health ──────────────────────────────────────────────────────── */
 /* ── Library metrics ──────────────────────────────────────────────────────── */
 #lib-metrics {
-  border-bottom: 1px solid var(--border);
 }
 .lib-metrics-header {
   display: flex;
   align-items: center;
   gap: 8px;
   padding: 10px 14px;
+  border-bottom: 1px solid var(--border);
+  cursor: pointer;
   user-select: none;
 }
 .lib-metrics-title {
@@ -692,7 +693,7 @@ html, body {
 }
 .lib-metrics-coverage {
   margin-bottom: 12px;
-  margin-top: 4px;
+  margin-top: 10px;
 }
 .lib-metrics-section-label {
   font-size: 9px;
@@ -848,9 +849,9 @@ html, body {
 }
 .lib-section.collapsed .lib-section-collapse { transform: rotate(-90deg); }
 .lib-section-body {
-  max-height: 2000px;
+  max-height: 600px;
   overflow: hidden;
-  transition: max-height 0.3s cubic-bezier(0.4, 0, 0.2, 1), opacity 0.25s ease;
+  transition: max-height 0.35s cubic-bezier(0.4, 0, 0.2, 1), opacity 0.25s ease;
   opacity: 1;
 }
 .lib-section.collapsed .lib-section-body {
@@ -1532,7 +1533,7 @@ html, body {
               <span class="lib-metrics-title">Metrics</span>
               <div class="lib-metrics-collapsed-stats" id="lib-metrics-collapsed-stats" style="display:none">
                 <span class="lib-metrics-inline-val accent" id="metrics-inline-cov">0%</span>
-                <span class="lib-metrics-inline-label">COVERAGE</span>
+                <span class="lib-metrics-inline-label">cov</span>
                 <span class="lib-metrics-inline-sep">·</span>
                 <span class="lib-metrics-inline-val" id="metrics-inline-health">0%</span>
                 <span class="lib-metrics-inline-label">HEALTH</span>
