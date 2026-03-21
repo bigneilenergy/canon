@@ -1163,6 +1163,50 @@ html, body {
 .reset-confirm-text { font-size: 11px; color: var(--text-sub); line-height: 1.6; }
 .reset-confirm-label { font-size: 10px; color: var(--text-sub); }
 
+/* ── Load screen ─────────────────────────────────────────────────────────── */
+#canon-load-screen {
+  position: absolute;
+  inset: 0;
+  background: var(--bg);
+  z-index: 200;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-direction: column;
+  transition: opacity 0.35s ease;
+}
+#canon-load-screen.hidden {
+  display: none;
+}
+.cls-wordmark {
+  font-size: 22px;
+  font-weight: 700;
+  color: var(--accent);
+  letter-spacing: -0.02em;
+  opacity: 0;
+  transition: opacity 0.6s ease;
+}
+.cls-wordmark.visible {
+  opacity: 1;
+}
+.cls-scanline {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 40px;
+  background: linear-gradient(180deg, transparent, rgba(245,166,35,0.07), transparent);
+  transform: translateY(-100%);
+  transition: transform 1.8s cubic-bezier(0.4, 0, 0.6, 1);
+  pointer-events: none;
+}
+.cls-scanline.sweeping {
+  transform: translateY(800px);
+}
+#canon-load-screen.fading {
+  opacity: 0;
+}
+
 /* ── Onboarding overlay ──────────────────────────────────────────────────────── */
 #onboarding {
   position: absolute;
@@ -1350,6 +1394,12 @@ html, body {
 </head>
 <body>
 <div id="app">
+
+  <!-- ── Load screen ───────────────────────────────────────────────────────── -->
+  <div id="canon-load-screen">
+    <div class="cls-wordmark" id="cls-wordmark">◆ canon</div>
+    <div class="cls-scanline" id="cls-scanline"></div>
+  </div>
 
   <!-- ── Onboarding overlay ───────────────────────────────────────────────── -->
   <div id="onboarding" style="display:none">
@@ -1872,6 +1922,8 @@ const state = {
   scanStartTime: 0,
   scanCompleteTimer: null,
   metricsCollapsed: false,
+  loadScreenActive: false,
+  loadScreenStart: 0,
 };
 
 // ── SVG icon strings ─────────────────────────────────────────────────────────
@@ -1920,10 +1972,42 @@ function fireBatchSuggest(undocIds) {
   send('BATCH_SUGGEST', { nodeIds: undocIds });
 }
 
+// ── Load screen ──────────────────────────────────────────────────────────────
+function showLoadScreen() {
+  state.loadScreenActive = true;
+  state.loadScreenStart = Date.now();
+  // Trigger animations on next paint
+  setTimeout(() => {
+    $('cls-wordmark').classList.add('visible');
+    $('cls-scanline').classList.add('sweeping');
+  }, 50);
+}
+
+function dismissLoadScreen(callback, instant) {
+  if (instant) {
+    $('canon-load-screen').classList.add('hidden');
+    state.loadScreenActive = false;
+    if (callback) callback();
+    return;
+  }
+  const elapsed = Date.now() - (state.loadScreenStart || 0);
+  const remaining = Math.max(0, 1500 - elapsed);
+  setTimeout(() => {
+    $('canon-load-screen').classList.add('fading');
+    setTimeout(() => {
+      $('canon-load-screen').classList.add('hidden');
+      $('canon-load-screen').classList.remove('fading');
+      state.loadScreenActive = false;
+      if (callback) callback();
+    }, 350);
+  }, remaining);
+}
+
 // ── Boot ─────────────────────────────────────────────────────────────────────
 function boot() {
   bindEvents();
   renderDocFields();
+  showLoadScreen();
   send('INIT');
 }
 
@@ -1977,7 +2061,7 @@ window.onmessage = (event) => {
       break;
     case 'SETTINGS_SAVED':      updateFrameworkSuggests();            break;
     case 'SYNC_COMPLETE':
-      showToast('Annotations updated', 'ok');
+      if (msg.synced) showToast('Annotations updated', 'ok');
       if (msg.pendingRenames && msg.pendingRenames.length > 0) {
         showRenameBanner(msg.pendingRenames);
       } else {
@@ -2051,8 +2135,12 @@ function handleInitData(payload) {
   // Onboarding check
   if (!state.settings.setup) {
     showOnboarding(1);
+    dismissLoadScreen(null, false);
     return;
   }
+
+  // Returning user — dismiss load screen instantly
+  dismissLoadScreen(null, true);
 
   // Settings drawer restore
   syncSettingsDrawer();

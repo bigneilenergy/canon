@@ -336,24 +336,13 @@ async function handleInit() {
 
   const settings = readSettings();
   const hasKey = !!(apiKey && apiKey.length > 0);
-
-  // Load scan cache
-  let scanData = readScanCache();
+  const scanData = readScanCache();
 
   const partialState = scanState === 'partial'
     ? { completed: scanCompletedCount || 0, total: scanTotalCount || 0, lastIndex: scanLastIndex != null ? scanLastIndex : -1 }
     : null;
 
-  // Clean up any stale preview badges and deduplicate canon-badge nodes from previous sessions.
-  await removePreviewBadges();
-  await cleanupDuplicateBadges();
-
-  // Run settings sync BEFORE sending INIT_DATA so pendingRenames are included in the
-  // initial payload. The UI can surface the rename preview on first render.
-  // CONSTRAINT: this is the ONLY place automatic sync runs — no document change listeners.
-  const { pendingRenames } = await syncSettings(settings);
-
-  // Determine whether a live badge node exists so the UI shows the correct button label.
+  // Quick badge check — single node lookup, not a traversal
   let hasBadge = false;
   if (settings.badge && settings.badge.nodeId) {
     try {
@@ -362,6 +351,7 @@ async function handleInit() {
     } catch (e) {}
   }
 
+  // Post INIT_DATA immediately — UI is responsive from this point
   figma.ui.postMessage({
     type: 'INIT_DATA',
     payload: {
@@ -371,17 +361,35 @@ async function handleInit() {
       isViewer: seatType === 'viewer',
       scanData,
       partialState,
-      pendingRenames,      // [{frameId, currentName, proposedName}] — may be empty
-      hasBadge,            // true → show "Update badge"; false → show "Place badge"
+      pendingRenames: [],   // Arrives via SYNC_COMPLETE after background work completes
+      hasBadge,
       metricsCollapsed: metricsCollapsed === true,
     },
   });
 
-  // Badge sync runs after INIT_DATA is posted so the UI is responsive immediately
-  await syncPageBadges(settings);
+  // Yield to event loop so INIT_DATA is delivered to the UI before background work starts
+  await new Promise(resolve => setTimeout(resolve, 0));
 
-  // Trigger 2: plugin open → redraw file-level badge if coverage changed since last open.
-  await redrawBadgeInPlace();
+  // First-run file — no annotation frames, badges, or sync work possible. Skip everything.
+  if (!settings.setup) {
+    figma.ui.postMessage({ type: 'SYNC_COMPLETE', pendingRenames: [], synced: false });
+    return;
+  }
+
+  // Only run expensive traversals if this file has documented components in the scan cache.
+  // readScanCache() is an O(1) pluginData read — no node traversal.
+  const hasDocumented = scanData && scanData.items && scanData.items.some(function(i) { return i.doc; });
+
+  if (hasDocumented) {
+    await removePreviewBadges();
+    await cleanupDuplicateBadges();
+    const { pendingRenames } = await syncSettings(settings);
+    figma.ui.postMessage({ type: 'SYNC_COMPLETE', pendingRenames, synced: true });
+    await syncPageBadges(settings);
+    await redrawBadgeInPlace();
+  } else {
+    figma.ui.postMessage({ type: 'SYNC_COMPLETE', pendingRenames: [], synced: false });
+  }
 }
 
 async function handleSaveSettings(msg) {
@@ -420,7 +428,9 @@ async function handleSaveSettings(msg) {
     // Auto-migrate annotations when loc changes
     if (settingsUpdates.loc !== undefined && settingsUpdates.loc !== prevSettings.loc) {
       figma.ui.postMessage({ type: 'SETTINGS_SAVED' });
-      await runMigration(settingsUpdates.loc);
+      if (prevSettings.setup) {
+        await runMigration(settingsUpdates.loc);
+      }
       return;
     }
 
@@ -428,12 +438,17 @@ async function handleSaveSettings(msg) {
     // Only theme, framework, conv, and accent affect annotation appearance.
     const VISUAL_SETTINGS = ['theme', 'framework', 'conv', 'accent'];
     if (VISUAL_SETTINGS.some(function(k) { return settingsUpdates[k] !== undefined; })) {
+      // Skip traversals if this was a first-run save (setup was not yet true before this write)
+      if (!prevSettings.setup) {
+        figma.ui.postMessage({ type: 'SETTINGS_SAVED' });
+        return;
+      }
       const currentSettings = readSettings();
       const { pendingRenames } = await syncSettings(currentSettings);
       await syncPageBadges(currentSettings);
       await redrawBadgeInPlace();
       figma.ui.postMessage({ type: 'SETTINGS_SAVED' });
-      figma.ui.postMessage({ type: 'SYNC_COMPLETE', pendingRenames: pendingRenames });
+      figma.ui.postMessage({ type: 'SYNC_COMPLETE', pendingRenames: pendingRenames, synced: true });
       return;
     }
   }
@@ -2303,7 +2318,7 @@ async function handleSyncBadges() {
   const { pendingRenames } = await syncSettings(settings);
   await syncPageBadges(settings);
   await refreshBadgeIfExists(); // also sync thumbnail badge
-  figma.ui.postMessage({ type: 'SYNC_COMPLETE', pendingRenames });
+  figma.ui.postMessage({ type: 'SYNC_COMPLETE', pendingRenames, synced: true });
 }
 
 // Remove all canon-badge nodes from the document except the one whose ID is stored in
@@ -3754,5 +3769,9 @@ function hexToRgb(hex) {
 
 // ── Plugin close: clean up preview badges ────────────────────────────────────
 figma.on('close', async () => {
-  await removePreviewBadges();
+  const scan = readScanCache();
+  const hasDocumented = scan && scan.items && scan.items.some(function(i) { return i.doc; });
+  if (hasDocumented) {
+    await removePreviewBadges();
+  }
 });
