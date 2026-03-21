@@ -2923,12 +2923,12 @@ async function handleApplyRenames(msg) {
 
 // ── Badge sync helpers ────────────────────────────────────────────────────────
 
-// Remove every canon-page-badge frame from the entire document.
+// Remove every canon-badge frame from the entire document.
 // Called when badges are toggled off in settings.
 async function removeAllPageBadges() {
   try {
     const badges = figma.root.findAll(
-      n => n.type === 'FRAME' && n.name === 'canon-page-badge'
+      n => n.type === 'FRAME' && n.name === 'canon-badge'
     );
     for (const b of badges) {
       try { b.remove(); } catch (e) { /* already removed */ }

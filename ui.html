@@ -1707,30 +1707,38 @@ html, body {
       <!-- Thumbnail Badge -->
       <div class="settings-section">
         <div class="settings-section-title">Thumbnail Badge</div>
-        <div class="badge-grid" id="badge-pos-grid">
-          <button class="badge-pos-btn" data-pos="top-left"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><line x1="17" y1="17" x2="7" y2="7"/><polyline points="7 17 7 7 17 7"/></svg></button>
-          <button class="badge-pos-btn" data-pos="top-center"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="19" x2="12" y2="5"/><polyline points="5 12 12 5 19 12"/></svg></button>
-          <button class="badge-pos-btn" data-pos="top-right"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><line x1="7" y1="17" x2="17" y2="7"/><polyline points="7 7 17 7 17 17"/></svg></button>
-          <button class="badge-pos-btn" data-pos="mid-left"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><line x1="19" y1="12" x2="5" y2="12"/><polyline points="12 19 5 12 12 5"/></svg></button>
-          <button class="badge-pos-btn" data-pos="center">·</button>
-          <button class="badge-pos-btn" data-pos="mid-right"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><line x1="5" y1="12" x2="19" y2="12"/><polyline points="12 5 19 12 12 19"/></svg></button>
-          <button class="badge-pos-btn" data-pos="bot-left"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><line x1="17" y1="7" x2="7" y2="17"/><polyline points="17 17 7 17 7 7"/></svg></button>
-          <button class="badge-pos-btn" data-pos="bot-center"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="5" x2="12" y2="19"/><polyline points="19 12 12 19 5 12"/></svg></button>
-          <button class="badge-pos-btn active" data-pos="bot-right"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><line x1="7" y1="7" x2="17" y2="17"/><polyline points="17 7 17 17 7 17"/></svg></button>
+        <div class="settings-row" style="margin-bottom:10px">
+          <label style="display:flex;align-items:center;gap:8px;cursor:pointer">
+            <input type="checkbox" id="s-badges-enabled" checked />
+            <span>Show coverage badge on thumbnail frame</span>
+          </label>
         </div>
-        <div class="badge-margin-row">
-          <span class="badge-margin-label">Margin:</span>
-          <input type="number" class="badge-margin-input" id="badge-margin" value="32" min="0" max="120" />
-          <span class="badge-margin-label">px</span>
-        </div>
-        <div style="display:flex;gap:8px;flex-wrap:wrap">
-          <button class="btn btn-primary btn-sm" id="badge-action-btn">Place badge</button>
-          <button class="btn btn-ghost btn-sm" id="remove-badge-btn">Remove</button>
-        </div>
-        <div id="badge-no-frame-msg" style="display:none;margin-top:6px;font-size:10px;opacity:0.6">Select a frame to use as thumbnail first.</div>
-        <div id="badge-not-placed-msg" style="display:none;margin-top:6px;font-size:10px;opacity:0.6">No badge placed yet. Use Place badge to add one.</div>
-        <div style="margin-top:8px">
-          <button class="btn btn-ghost btn-sm btn-full" id="set-cover-frame-btn">Set selected frame as cover</button>
+        <div id="badge-controls">
+          <div class="badge-grid" id="badge-pos-grid">
+            <button class="badge-pos-btn" data-pos="top-left"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><line x1="17" y1="17" x2="7" y2="7"/><polyline points="7 17 7 7 17 7"/></svg></button>
+            <button class="badge-pos-btn" data-pos="top-center"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="19" x2="12" y2="5"/><polyline points="5 12 12 5 19 12"/></svg></button>
+            <button class="badge-pos-btn" data-pos="top-right"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><line x1="7" y1="17" x2="17" y2="7"/><polyline points="7 7 17 7 17 17"/></svg></button>
+            <button class="badge-pos-btn" data-pos="mid-left"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><line x1="19" y1="12" x2="5" y2="12"/><polyline points="12 19 5 12 12 5"/></svg></button>
+            <button class="badge-pos-btn" data-pos="center">·</button>
+            <button class="badge-pos-btn" data-pos="mid-right"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><line x1="5" y1="12" x2="19" y2="12"/><polyline points="12 5 19 12 12 19"/></svg></button>
+            <button class="badge-pos-btn" data-pos="bot-left"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><line x1="17" y1="7" x2="7" y2="17"/><polyline points="17 17 7 17 7 7"/></svg></button>
+            <button class="badge-pos-btn" data-pos="bot-center"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="5" x2="12" y2="19"/><polyline points="19 12 12 19 5 12"/></svg></button>
+            <button class="badge-pos-btn active" data-pos="bot-right"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><line x1="7" y1="7" x2="17" y2="17"/><polyline points="17 7 17 17 7 17"/></svg></button>
+          </div>
+          <div class="badge-margin-row">
+            <span class="badge-margin-label">Margin:</span>
+            <input type="number" class="badge-margin-input" id="badge-margin" value="32" min="0" max="120" />
+            <span class="badge-margin-label">px</span>
+          </div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap">
+            <button class="btn btn-primary btn-sm" id="badge-action-btn">Place badge</button>
+            <button class="btn btn-ghost btn-sm" id="remove-badge-btn">Remove</button>
+          </div>
+          <div id="badge-no-frame-msg" style="display:none;margin-top:6px;font-size:10px;opacity:0.6">Select a frame to use as thumbnail first.</div>
+          <div id="badge-not-placed-msg" style="display:none;margin-top:6px;font-size:10px;opacity:0.6">No badge placed yet. Use Place badge to add one.</div>
+          <div style="margin-top:8px">
+            <button class="btn btn-ghost btn-sm btn-full" id="set-cover-frame-btn">Set selected frame as cover</button>
+          </div>
         </div>
       </div>
 
@@ -3297,6 +3305,14 @@ function bindEvents() {
     showOnboarding(1);
   });
 
+  // Thumbnail Badge — enabled toggle
+  $('s-badges-enabled').addEventListener('change', (e) => {
+    const enabled = e.target.checked;
+    send('SAVE_SETTINGS', { settings: { badgesEnabled: enabled } });
+    $('badge-controls').style.opacity = enabled ? '1' : '0.4';
+    $('badge-controls').style.pointerEvents = enabled ? '' : 'none';
+  });
+
   // Advanced — allow local annotations for external library components
   const allowExtEl = $('s-allow-external');
   if (allowExtEl) {
@@ -3385,6 +3401,14 @@ function syncSettingsDrawer() {
   if (fwRadio) fwRadio.checked = true;
   // Systems
   renderSystemsList();
+  // Thumbnail Badge — enabled toggle
+  const badgesEnabled = s.badgesEnabled !== false;
+  const badgesEl = $('s-badges-enabled');
+  if (badgesEl) {
+    badgesEl.checked = badgesEnabled;
+    $('badge-controls').style.opacity = badgesEnabled ? '1' : '0.4';
+    $('badge-controls').style.pointerEvents = badgesEnabled ? '' : 'none';
+  }
   // Advanced
   const allowExtEl = $('s-allow-external');
   if (allowExtEl) allowExtEl.checked = !!s.allowExternalAnnotation;
