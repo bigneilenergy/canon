@@ -939,6 +939,42 @@ html, body {
   border-bottom: 1px solid var(--border);
 }
 
+/* ── Suggest all confirmation modal ─────────────────────────────────────── */
+#suggest-confirm-modal {
+  position: absolute;
+  inset: 0;
+  background: rgba(0,0,0,0.7);
+  z-index: 90;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+}
+.suggest-confirm-inner {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  width: 100%;
+}
+.suggest-confirm-title {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--text);
+}
+.suggest-confirm-msg {
+  font-size: 11px;
+  color: var(--text-sub);
+  line-height: 1.6;
+}
+.suggest-confirm-actions {
+  display: flex;
+  gap: 8px;
+}
+
 /* ── Settings drawer ────────────────────────────────────────────────────────── */
 #settings-drawer {
   position: absolute;
@@ -1580,6 +1616,18 @@ html, body {
 
   </div><!-- /tab-content -->
 
+  <!-- ── Suggest all confirmation modal ──────────────────────────────────── -->
+  <div id="suggest-confirm-modal" style="display:none">
+    <div class="suggest-confirm-inner">
+      <div class="suggest-confirm-title">Suggest all undocumented</div>
+      <div class="suggest-confirm-msg">You have <strong id="suggest-confirm-count">0</strong> undocumented components. AI suggestions may take a while to complete.</div>
+      <div class="suggest-confirm-actions">
+        <button class="btn btn-primary" id="suggest-confirm-cancel">Cancel</button>
+        <button class="btn btn-secondary" id="suggest-confirm-go">Continue</button>
+      </div>
+    </div>
+  </div>
+
   <!-- ── Settings drawer ─────────────────────────────────────────────────── -->
   <div id="settings-drawer">
     <div class="settings-header">
@@ -1819,6 +1867,7 @@ const state = {
   systems: [],
   partialState: null,        // { completed, total, lastIndex } when a batch was cancelled
   isBatchRunning: false,
+  _pendingSuggestIds: null,
   pendingRenames: [],
   scanStartTime: 0,
   scanCompleteTimer: null,
@@ -1857,6 +1906,19 @@ const FIELDS = [
   { key: 'rel',              label: 'Related components',        limit: 200, multi: false },
   { key: 'tok',              label: 'Tokens used',               limit: null, multi: true, noSuggest: true },
 ];
+
+// ── Batch suggest helper ──────────────────────────────────────────────────────
+function fireBatchSuggest(undocIds) {
+  $('suggest-confirm-modal').style.display = 'none';
+  state._pendingSuggestIds = null;
+  state.isBatchRunning = true;
+  $('lib-results').style.display = 'none';
+  $('lib-scanning').style.display = 'flex';
+  $('lib-rescan-btn').style.display = 'none';
+  $('scan-status-text').textContent = 'Generating suggestions...';
+  $('gen-cancel-btn').style.display = '';
+  send('BATCH_SUGGEST', { nodeIds: undocIds });
+}
 
 // ── Boot ─────────────────────────────────────────────────────────────────────
 function boot() {
@@ -3147,13 +3209,28 @@ function bindEvents() {
     const undocIds = (state.scanData.items || [])
       .filter(i => !i.doc && i.s !== 'deprecated')
       .map(i => i.id);
-    state.isBatchRunning = true;
-    $('lib-results').style.display = 'none';
-    $('lib-scanning').style.display = 'flex';
-    $('lib-rescan-btn').style.display = 'none';
-    $('scan-status-text').textContent = 'Generating suggestions...';
-    $('gen-cancel-btn').style.display = '';
-    send('BATCH_SUGGEST', { nodeIds: undocIds });
+    if (undocIds.length === 0) return;
+
+    if (undocIds.length > 50) {
+      $('suggest-confirm-count').textContent = undocIds.length;
+      $('suggest-confirm-modal').style.display = 'flex';
+      state._pendingSuggestIds = undocIds;
+      return;
+    }
+
+    // 50 or fewer — fire immediately
+    fireBatchSuggest(undocIds);
+  });
+
+  $('suggest-confirm-cancel').addEventListener('click', () => {
+    $('suggest-confirm-modal').style.display = 'none';
+    state._pendingSuggestIds = null;
+  });
+
+  $('suggest-confirm-go').addEventListener('click', () => {
+    if (state._pendingSuggestIds && state._pendingSuggestIds.length > 0) {
+      fireBatchSuggest(state._pendingSuggestIds);
+    }
   });
 
   // Component set
