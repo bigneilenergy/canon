@@ -1055,6 +1055,7 @@ html, body {
   cursor: pointer;
 }
 .settings-radio input { accent-color: var(--accent); margin-top: 2px; }
+#migration-progress { width: 100%; }
 .settings-link {
   font-size: 10px;
   color: var(--accent);
@@ -1742,7 +1743,15 @@ html, body {
           <label class="settings-radio"><input type="radio" name="s-loc" value="adjacent" checked /> Same page</label>
           <label class="settings-radio"><input type="radio" name="s-loc" value="page" /> Dedicated page</label>
         </div>
-        <div id="migration-progress-msg" style="display:none;margin-top:8px;font-size:10px;opacity:0.6"></div>
+        <div id="migration-progress" style="display:none;margin-top:10px;">
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:5px;">
+            <span style="font-size:10px;color:var(--text-sub);">Migrating annotations…</span>
+            <span id="migration-progress-count" style="font-size:10px;color:var(--text-sub);">0 / 0</span>
+          </div>
+          <div style="height:3px;background:var(--divider);border-radius:2px;overflow:hidden;">
+            <div id="migration-progress-bar" style="height:100%;width:0%;background:var(--accent);border-radius:2px;transition:width 0.2s ease;"></div>
+          </div>
+        </div>
       </div>
 
       <!-- Annotation Style -->
@@ -2138,6 +2147,7 @@ window.onmessage = (event) => {
     case 'RENAME_CONFIRMED':    handleRenameConfirmed(msg.newName);   break;
     case 'EXPORT_DATA':         handleExportData(msg);                break;
     case 'EXPORT_EMPTY':
+      restoreExportBtns();
       $('export-empty-msg').style.display = 'block';
       break;
     case 'SETTINGS_SAVED':      updateFrameworkSuggests();            break;
@@ -2170,13 +2180,20 @@ window.onmessage = (event) => {
       $('badge-no-frame-msg').style.display = 'block';
       break;
     case 'MIGRATION_PROGRESS': {
-      const prog = $('migration-progress-msg');
-      if (prog) { prog.style.display = 'block'; prog.textContent = `Migrating… ${msg.done} / ${msg.total}`; }
+      $('migration-progress').style.display = 'block';
+      const pct = msg.total > 0 ? Math.round((msg.done / msg.total) * 100) : 0;
+      $('migration-progress-bar').style.width = pct + '%';
+      $('migration-progress-count').textContent = msg.done + ' / ' + msg.total;
       break;
     }
     case 'MIGRATION_COMPLETE': {
-      const prog = $('migration-progress-msg');
-      if (prog) { prog.style.display = 'none'; prog.textContent = ''; }
+      $('migration-progress').style.display = 'none';
+      $('migration-progress-bar').style.width = '0%';
+      $('migration-progress-count').textContent = '0 / 0';
+      document.querySelectorAll('input[name="s-loc"]').forEach(function(r) { r.disabled = false; });
+      const saveLocBtn = document.querySelector('#settings-loc-group')?.closest('.settings-section')?.querySelector('button');
+      if (saveLocBtn) saveLocBtn.disabled = false;
+      if (msg.count > 0) showToast(msg.count + ' annotation' + (msg.count === 1 ? '' : 's') + ' migrated', 'ok');
       break;
     }
     case 'ERROR':               showError(msg.message);              break;
@@ -3048,7 +3065,15 @@ function validateConvention(name) {
 // triggered from multi-state or library tab
 
 // ── Export ────────────────────────────────────────────────────────────────────
+function restoreExportBtns() {
+  $('export-md-btn').disabled = false;
+  $('export-json-btn').disabled = false;
+  $('export-md-btn').textContent = 'Export Markdown';
+  $('export-json-btn').textContent = 'Export JSON';
+}
+
 function handleExportData(msg) {
+  restoreExportBtns();
   $('export-empty-msg').style.display = 'none';
 
   if (msg.format === 'markdown') {
@@ -3444,6 +3469,7 @@ function bindEvents() {
   // Settings — location
   document.querySelectorAll('input[name="s-loc"]').forEach(r => {
     r.addEventListener('change', () => {
+      document.querySelectorAll('input[name="s-loc"]').forEach(function(radio) { radio.disabled = true; });
       send('SAVE_SETTINGS', { settings: { loc: r.value } });
     });
   });
@@ -3528,8 +3554,18 @@ function bindEvents() {
   $('set-cover-frame-btn').addEventListener('click', () => send('SET_COVER_FRAME'));
 
   // Export
-  $('export-md-btn').addEventListener('click', () => send('EXPORT', { format: 'markdown' }));
-  $('export-json-btn').addEventListener('click', () => send('EXPORT', { format: 'json' }));
+  $('export-md-btn').addEventListener('click', () => {
+    $('export-md-btn').disabled = true;
+    $('export-json-btn').disabled = true;
+    $('export-md-btn').textContent = 'Exporting…';
+    send('EXPORT', { format: 'markdown' });
+  });
+  $('export-json-btn').addEventListener('click', () => {
+    $('export-md-btn').disabled = true;
+    $('export-json-btn').disabled = true;
+    $('export-json-btn').textContent = 'Exporting…';
+    send('EXPORT', { format: 'json' });
+  });
 
   // Revisit onboarding
   $('revisit-ob-btn').addEventListener('click', () => {
