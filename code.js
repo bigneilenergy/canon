@@ -1956,7 +1956,7 @@ async function handleResumeBatch(msg) {
   if (savedTotal != null && savedTotal > 0) {
     const allComponents = [];
     for (const page of figma.root.children) {
-      allComponents.push(...page.findAll(n => n.type === 'COMPONENT' && n.name.charAt(0) !== '.'));
+      allComponents.push(...page.findAll(n => n.type === 'COMPONENT' && n.name.charAt(0) !== '.' && !/^\d+:\d+$/.test(n.name)));
     }
     const currentCount = allComponents.length;
     const drift = Math.abs(currentCount - savedTotal) / savedTotal;
@@ -1976,7 +1976,7 @@ async function collectComponents() {
   const allComponents = [];
   for (const page of figma.root.children) {
     try {
-      const nodes = page.findAll(function(n) { return n.type === 'COMPONENT' && n.name.charAt(0) !== '.'; });
+      const nodes = page.findAll(function(n) { return n.type === 'COMPONENT' && n.name.charAt(0) !== '.' && !/^\d+:\d+$/.test(n.name); });
       allComponents.push.apply(allComponents, nodes);
     } catch (e) {
       console.log('canon collect: page', page.name, 'failed', e.message);
@@ -2081,7 +2081,7 @@ async function performScan(force) {
     for (const page of figma.root.children) {
       var nodes = [];
       try {
-        nodes = page.findAll(function(n) { return n.type === 'COMPONENT' && n.name.charAt(0) !== '.'; });
+        nodes = page.findAll(function(n) { return n.type === 'COMPONENT' && n.name.charAt(0) !== '.' && !/^\d+:\d+$/.test(n.name); });
       } catch (e) {
         console.log('canon scan: page', page.name, 'scan failed', e.message);
       }
