@@ -3185,6 +3185,12 @@ function handleResetComplete() {
   showToast('All canon data reset', 'ok');
 }
 
+// ── Hex color normalization ───────────────────────────────────────────────────
+function normalizeHex(val) {
+  const stripped = (val || '').trim().replace(/^#/, '');
+  return '#' + stripped;
+}
+
 // ── Event binding ─────────────────────────────────────────────────────────────
 function bindEvents() {
   // Tabs
@@ -3442,7 +3448,7 @@ function bindEvents() {
     });
   });
   $('s-accent-input').addEventListener('input', (e) => {
-    const val = e.target.value;
+    const val = normalizeHex(e.target.value);
     if (/^#[0-9a-fA-F]{6}$/.test(val)) {
       $('s-accent-swatch').style.background = val;
     }
@@ -3450,7 +3456,7 @@ function bindEvents() {
   $('settings-style-save').addEventListener('click', () => {
     const selectedSwatch = document.querySelector('#settings-swatch-row .ob-swatch.selected');
     const theme = selectedSwatch ? selectedSwatch.dataset.theme : 'dark';
-    const accentVal = $('s-accent-input').value;
+    const accentVal = normalizeHex($('s-accent-input').value);
     const accent = /^#[0-9a-fA-F]{6}$/.test(accentVal) ? accentVal : '#F5A623';
     send('SAVE_SETTINGS', { settings: { theme, accent } });
     showToast('Annotation style saved', 'ok');
@@ -3897,7 +3903,7 @@ function showOnboarding(step) {
 
     // Accent input handler — validate hex and update preview swatch
     $('ob-accent-input').addEventListener('input', (e) => {
-      const val = e.target.value;
+      const val = normalizeHex(e.target.value);
       if (/^#[0-9a-fA-F]{6}$/.test(val)) {
         state.obAccent = val;
         $('ob-accent-swatch').style.background = val;
@@ -3913,7 +3919,7 @@ function showOnboarding(step) {
     cont.style.flex = '1';
     cont.textContent = 'Continue';
     cont.addEventListener('click', () => {
-      const accentVal = $('ob-accent-input') ? $('ob-accent-input').value : '#F5A623';
+      const accentVal = normalizeHex($('ob-accent-input') ? $('ob-accent-input').value : '#F5A623');
       const accent = /^#[0-9a-fA-F]{6}$/.test(accentVal) ? accentVal : '#F5A623';
       send('SAVE_SETTINGS', { settings: { theme: state.obTheme || 'dark', accent }, revisiting: state.isRevisiting });
       showOnboarding(5);
