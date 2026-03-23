@@ -385,7 +385,7 @@ async function handleInit() {
     await removePreviewBadges();
     await cleanupDuplicateBadges();
     const { pendingRenames } = await syncSettings(settings);
-    figma.ui.postMessage({ type: 'SYNC_COMPLETE', pendingRenames, synced: true });
+    figma.ui.postMessage({ type: 'SYNC_COMPLETE', pendingRenames, synced: true, fromInit: true });
     await syncPageBadges(settings);
     await redrawBadgeInPlace();
   } else {

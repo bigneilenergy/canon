@@ -2084,7 +2084,7 @@ window.onmessage = (event) => {
       break;
     case 'SETTINGS_SAVED':      updateFrameworkSuggests();            break;
     case 'SYNC_COMPLETE':
-      if (msg.synced) showToast('Annotations updated', 'ok');
+      if (msg.synced && !msg.fromInit) showToast('Annotations updated', 'ok');
       if (msg.pendingRenames && msg.pendingRenames.length > 0) {
         showRenameBanner(msg.pendingRenames);
       } else {
