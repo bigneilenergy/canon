@@ -429,7 +429,7 @@ async function handleSaveSettings(msg) {
     // Auto-migrate annotations when loc changes
     if (settingsUpdates.loc !== undefined && settingsUpdates.loc !== prevSettings.loc) {
       figma.ui.postMessage({ type: 'SETTINGS_SAVED' });
-      if (prevSettings.setup) {
+      if (prevSettings.setup && !msg.revisiting) {
         await runMigration(settingsUpdates.loc);
       }
       return;
@@ -439,8 +439,8 @@ async function handleSaveSettings(msg) {
     // Only theme, framework, conv, and accent affect annotation appearance.
     const VISUAL_SETTINGS = ['theme', 'framework', 'conv', 'accent'];
     if (VISUAL_SETTINGS.some(function(k) { return settingsUpdates[k] !== undefined; })) {
-      // Skip traversals if this was a first-run save (setup was not yet true before this write)
-      if (!prevSettings.setup) {
+      // Skip traversals if this was a first-run save or a revisit-onboarding save
+      if (!prevSettings.setup || msg.revisiting) {
         figma.ui.postMessage({ type: 'SETTINGS_SAVED' });
         return;
       }
@@ -1956,7 +1956,7 @@ async function handleResumeBatch(msg) {
   if (savedTotal != null && savedTotal > 0) {
     const allComponents = [];
     for (const page of figma.root.children) {
-      allComponents.push(...page.findAll(n => n.type === 'COMPONENT'));
+      allComponents.push(...page.findAll(n => n.type === 'COMPONENT' && n.name.charAt(0) !== '.'));
     }
     const currentCount = allComponents.length;
     const drift = Math.abs(currentCount - savedTotal) / savedTotal;
@@ -1976,7 +1976,7 @@ async function collectComponents() {
   const allComponents = [];
   for (const page of figma.root.children) {
     try {
-      const nodes = page.findAll(function(n) { return n.type === 'COMPONENT'; });
+      const nodes = page.findAll(function(n) { return n.type === 'COMPONENT' && n.name.charAt(0) !== '.'; });
       allComponents.push.apply(allComponents, nodes);
     } catch (e) {
       console.log('canon collect: page', page.name, 'failed', e.message);
@@ -2081,7 +2081,7 @@ async function performScan(force) {
     for (const page of figma.root.children) {
       var nodes = [];
       try {
-        nodes = page.findAll(function(n) { return n.type === 'COMPONENT'; });
+        nodes = page.findAll(function(n) { return n.type === 'COMPONENT' && n.name.charAt(0) !== '.'; });
       } catch (e) {
         console.log('canon scan: page', page.name, 'scan failed', e.message);
       }

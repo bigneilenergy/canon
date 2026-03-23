@@ -1040,13 +1040,13 @@ html, body {
 }
 .settings-radio {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: 7px;
   font-size: 11px;
   color: var(--text);
   cursor: pointer;
 }
-.settings-radio input { accent-color: var(--accent); }
+.settings-radio input { accent-color: var(--accent); margin-top: 2px; }
 .settings-link {
   font-size: 10px;
   color: var(--accent);
@@ -1766,11 +1766,41 @@ html, body {
       <div class="settings-section">
         <div class="settings-section-title">Design Framework</div>
         <div class="settings-radio-group" id="settings-fw-group">
-          <label class="settings-radio"><input type="radio" name="s-fw" value="none" checked /> None / Custom</label>
-          <label class="settings-radio"><input type="radio" name="s-fw" value="material" /> Material Design</label>
-          <label class="settings-radio"><input type="radio" name="s-fw" value="carbon" /> Carbon (IBM)</label>
-          <label class="settings-radio"><input type="radio" name="s-fw" value="fluent" /> Fluent (Microsoft)</label>
-          <label class="settings-radio"><input type="radio" name="s-fw" value="hig" /> Human Interface Guidelines (Apple)</label>
+          <label class="settings-radio">
+            <input type="radio" name="s-fw" value="none" checked />
+            <div>
+              <div>None / Custom</div>
+              <div class="settings-note" style="margin:2px 0 0;">Framework-agnostic. canon uses generic field labels and AI suggestions without system-specific context.</div>
+            </div>
+          </label>
+          <label class="settings-radio">
+            <input type="radio" name="s-fw" value="material" />
+            <div>
+              <div>Material Design</div>
+              <div class="settings-note" style="margin:2px 0 0;">Google's design system. Token-based, component-driven, strong theming and accessibility conventions.</div>
+            </div>
+          </label>
+          <label class="settings-radio">
+            <input type="radio" name="s-fw" value="carbon" />
+            <div>
+              <div>Carbon (IBM)</div>
+              <div class="settings-note" style="margin:2px 0 0;">IBM's enterprise design system. Structured documentation culture, detailed usage and contribution guidelines.</div>
+            </div>
+          </label>
+          <label class="settings-radio">
+            <input type="radio" name="s-fw" value="fluent" />
+            <div>
+              <div>Fluent (Microsoft)</div>
+              <div class="settings-note" style="margin:2px 0 0;">Microsoft's design language. Accessibility and keyboard navigation first, platform-specific variants.</div>
+            </div>
+          </label>
+          <label class="settings-radio">
+            <input type="radio" name="s-fw" value="hig" />
+            <div>
+              <div>Human Interface Guidelines (Apple)</div>
+              <div class="settings-note" style="margin:2px 0 0;">Apple's platform guidelines. Native patterns for iOS and macOS, behavioral over token-based.</div>
+            </div>
+          </label>
         </div>
         <div style="margin-top:10px">
           <button class="btn btn-primary btn-sm" id="settings-fw-save">Save framework</button>
@@ -1911,6 +1941,7 @@ const state = {
   pendingRenames: [],
   scanStartTime: 0,
   scanCompleteTimer: null,
+  isRevisiting: false,
   metricsCollapsed: false,
   loadScreenActive: false,
   loadScreenStart: 0,
@@ -3438,6 +3469,7 @@ function bindEvents() {
 
   // Revisit onboarding
   $('revisit-ob-btn').addEventListener('click', () => {
+    state.isRevisiting = true;
     closeSettings();
     showOnboarding(1);
   });
@@ -3695,7 +3727,7 @@ function showOnboarding(step) {
     cont.textContent = 'Continue';
     cont.addEventListener('click', () => {
       const key = $('ob-key-input') ? $('ob-key-input').value : '';
-      send('SAVE_SETTINGS', { settings: { provider: state.obProvider, apiKey: key } });
+      send('SAVE_SETTINGS', { settings: { provider: state.obProvider, apiKey: key }, revisiting: state.isRevisiting });
       showOnboarding(3);
     });
     footer.appendChild(skip);
@@ -3711,23 +3743,23 @@ function showOnboarding(step) {
       <div class="ob-radio-group">
         <label class="ob-radio selected" id="ob-fw-none">
           <input type="radio" name="ob-fw" value="none" checked />
-          <div><div class="ob-radio-label">None / Custom</div><div class="ob-radio-desc">Your own design system conventions</div></div>
+          <div><div class="ob-radio-label">None / Custom</div><div class="ob-radio-desc">Framework-agnostic. canon uses generic field labels and AI suggestions without system-specific context.</div></div>
         </label>
         <label class="ob-radio" id="ob-fw-material">
           <input type="radio" name="ob-fw" value="material" />
-          <div><div class="ob-radio-label">Material Design</div><div class="ob-radio-desc">Google Material Design</div></div>
+          <div><div class="ob-radio-label">Material Design</div><div class="ob-radio-desc">Google's design system. Token-based, component-driven, strong theming and accessibility conventions.</div></div>
         </label>
         <label class="ob-radio" id="ob-fw-carbon">
           <input type="radio" name="ob-fw" value="carbon" />
-          <div><div class="ob-radio-label">Carbon (IBM)</div><div class="ob-radio-desc">IBM Carbon Design System</div></div>
+          <div><div class="ob-radio-label">Carbon (IBM)</div><div class="ob-radio-desc">IBM's enterprise design system. Structured documentation culture, detailed usage and contribution guidelines.</div></div>
         </label>
         <label class="ob-radio" id="ob-fw-fluent">
           <input type="radio" name="ob-fw" value="fluent" />
-          <div><div class="ob-radio-label">Fluent (Microsoft)</div><div class="ob-radio-desc">Microsoft Fluent Design System</div></div>
+          <div><div class="ob-radio-label">Fluent (Microsoft)</div><div class="ob-radio-desc">Microsoft's design language. Accessibility and keyboard navigation first, platform-specific variants.</div></div>
         </label>
         <label class="ob-radio" id="ob-fw-hig">
           <input type="radio" name="ob-fw" value="hig" />
-          <div><div class="ob-radio-label">Human Interface Guidelines (Apple)</div><div class="ob-radio-desc">Apple HIG</div></div>
+          <div><div class="ob-radio-label">Human Interface Guidelines (Apple)</div><div class="ob-radio-desc">Apple's platform guidelines. Native patterns for iOS and macOS, behavioral over token-based.</div></div>
         </label>
       </div>
     `;
@@ -3748,7 +3780,7 @@ function showOnboarding(step) {
     cont.style.flex = '1';
     cont.textContent = 'Continue';
     cont.addEventListener('click', () => {
-      send('SAVE_SETTINGS', { settings: { framework: state.obFramework || 'none' } });
+      send('SAVE_SETTINGS', { settings: { framework: state.obFramework || 'none' }, revisiting: state.isRevisiting });
       showOnboarding(4);
     });
     footer.appendChild(skip);
@@ -3833,7 +3865,7 @@ function showOnboarding(step) {
     cont.addEventListener('click', () => {
       const accentVal = $('ob-accent-input') ? $('ob-accent-input').value : '#F5A623';
       const accent = /^#[0-9a-fA-F]{6}$/.test(accentVal) ? accentVal : '#F5A623';
-      send('SAVE_SETTINGS', { settings: { theme: state.obTheme || 'dark', accent } });
+      send('SAVE_SETTINGS', { settings: { theme: state.obTheme || 'dark', accent }, revisiting: state.isRevisiting });
       showOnboarding(5);
     });
     footer.appendChild(skip);
@@ -3887,7 +3919,7 @@ function showOnboarding(step) {
     cont.addEventListener('click', () => {
       const patInput = $('ob-custom-pat');
       const pat = patInput ? patInput.value : '';
-      send('SAVE_SETTINGS', { settings: { conv: state.obConvention, convPat: pat } });
+      send('SAVE_SETTINGS', { settings: { conv: state.obConvention, convPat: pat }, revisiting: state.isRevisiting });
       showOnboarding(6);
     });
     footer.appendChild(skip);
@@ -3933,7 +3965,7 @@ function showOnboarding(step) {
     fin.style.flex = '1';
     fin.textContent = 'Finish setup';
     fin.addEventListener('click', () => {
-      send('SAVE_SETTINGS', { settings: { loc: state.obLocation, setup: true } });
+      send('SAVE_SETTINGS', { settings: { loc: state.obLocation, setup: true }, revisiting: state.isRevisiting });
       finishOnboarding();
     });
     footer.appendChild(skip);
@@ -3943,6 +3975,7 @@ function showOnboarding(step) {
 
 function finishOnboarding() {
   $('onboarding').style.display = 'none';
+  state.isRevisiting = false;
   send('SAVE_SETTINGS', { settings: { setup: true } });
   send('GET_SELECTION');
 }
