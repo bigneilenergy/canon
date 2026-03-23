@@ -1168,30 +1168,42 @@ html, body {
 #canon-load-screen.hidden {
   display: none;
 }
-.cls-wordmark {
+.cls-ghost {
   font-size: 22px;
   font-weight: 700;
-  color: var(--accent);
   letter-spacing: -0.02em;
-  opacity: 0;
-  transition: opacity 0.6s ease;
+  color: rgba(245,166,35,0.05);
+  user-select: none;
+  pointer-events: none;
 }
-.cls-wordmark.visible {
-  opacity: 1;
-}
-.cls-scanline {
+.cls-revealed {
   position: absolute;
   top: 0;
   left: 0;
-  width: 100%;
-  height: 40px;
-  background: linear-gradient(180deg, transparent, rgba(245,166,35,0.07), transparent);
-  transform: translateY(-100%);
-  transition: transform 1.8s cubic-bezier(0.4, 0, 0.6, 1);
+  font-size: 22px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  color: #F5A623;
+  clip-path: inset(0 0 100% 0);
+  user-select: none;
   pointer-events: none;
 }
-.cls-scanline.sweeping {
-  transform: translateY(800px);
+.cls-scan-line {
+  position: absolute;
+  left: 0;
+  width: 100%;
+  height: 2px;
+  background: #F5A623;
+  opacity: 0.9;
+  pointer-events: none;
+}
+.cls-scan-trail {
+  position: absolute;
+  left: 0;
+  width: 100%;
+  height: 20px;
+  background: linear-gradient(180deg, rgba(245,166,35,0.12), transparent);
+  pointer-events: none;
 }
 #canon-load-screen.fading {
   opacity: 0;
@@ -1388,8 +1400,12 @@ html, body {
 
   <!-- ── Load screen ───────────────────────────────────────────────────────── -->
   <div id="canon-load-screen">
-    <div class="cls-wordmark" id="cls-wordmark">◆ canon</div>
-    <div class="cls-scanline" id="cls-scanline"></div>
+    <div style="position:relative;">
+      <div class="cls-ghost">◆ canon</div>
+      <div class="cls-revealed" id="cls-revealed">◆ canon</div>
+    </div>
+    <div class="cls-scan-line" id="cls-scan-line"></div>
+    <div class="cls-scan-trail" id="cls-scan-trail"></div>
   </div>
 
   <!-- ── Onboarding overlay ───────────────────────────────────────────────── -->
@@ -1945,6 +1961,7 @@ const state = {
   metricsCollapsed: false,
   loadScreenActive: false,
   loadScreenStart: 0,
+  scanAnimFrame: null,
 };
 
 // ── SVG icon strings ─────────────────────────────────────────────────────────
@@ -1997,15 +2014,47 @@ function fireBatchSuggest(undocIds) {
 function showLoadScreen() {
   state.loadScreenActive = true;
   state.loadScreenStart = Date.now();
-  // Trigger animations on next paint
   setTimeout(() => {
-    $('cls-wordmark').classList.add('visible');
-    $('cls-scanline').classList.add('sweeping');
+    // Guard: instant dismiss may have fired before this timeout resolved
+    if (!state.loadScreenActive) return;
+
+    const screen      = $('canon-load-screen');
+    const revealedEl  = $('cls-revealed');
+    const scanLine    = $('cls-scan-line');
+    const scanTrail   = $('cls-scan-trail');
+    const frameHeight = screen.offsetHeight || 450;
+    const duration    = 1600;
+    const startTime   = performance.now();
+
+    function easeInOut(t) {
+      return t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2;
+    }
+
+    function frame(now) {
+      const raw      = Math.min((now - startTime) / duration, 1);
+      const progress = easeInOut(raw);
+      const y        = progress * frameHeight;
+
+      scanLine.style.top  = y + 'px';
+      scanTrail.style.top = (y - 20) + 'px';
+      revealedEl.style.clipPath = 'inset(0 0 ' + ((1 - progress) * 100) + '% 0)';
+
+      if (raw < 1) {
+        state.scanAnimFrame = requestAnimationFrame(frame);
+      } else {
+        scanLine.style.display  = 'none';
+        scanTrail.style.display = 'none';
+        state.scanAnimFrame = null;
+      }
+    }
+
+    state.scanAnimFrame = requestAnimationFrame(frame);
   }, 50);
 }
 
 function dismissLoadScreen(callback, instant) {
   if (instant) {
+    if (state.scanAnimFrame) { cancelAnimationFrame(state.scanAnimFrame); state.scanAnimFrame = null; }
     $('canon-load-screen').classList.add('hidden');
     state.loadScreenActive = false;
     if (callback) callback();
@@ -2016,6 +2065,7 @@ function dismissLoadScreen(callback, instant) {
   setTimeout(() => {
     $('canon-load-screen').classList.add('fading');
     setTimeout(() => {
+      if (state.scanAnimFrame) { cancelAnimationFrame(state.scanAnimFrame); state.scanAnimFrame = null; }
       $('canon-load-screen').classList.add('hidden');
       $('canon-load-screen').classList.remove('fading');
       state.loadScreenActive = false;
