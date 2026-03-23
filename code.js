@@ -3611,25 +3611,31 @@ async function handleMigrateAnnotations() {
 }
 
 async function handleResetAll() {
-  // Delete all annotation frames and badges
+  // Single-pass collection — bucket annotation frames, badges, and canon-documented
+  // components in one traversal rather than three separate findAll sweeps.
+  var annotFrames = [];
+  var badges = [];
+  var canonComponents = [];
   try {
-    const annotFrames = figma.root.findAll(
-      n => n.type === 'FRAME' && n.getPluginData('canon-src-id') !== ''
-    );
-    annotFrames.forEach(n => { try { n.remove(); } catch (e) { /* ignore */ } });
-  } catch (e) { /* ignore */ }
-  try {
-    const badges = figma.root.findAll(
-      n => n.type === 'FRAME' && n.name === 'canon-badge'
-    );
-    badges.forEach(n => { try { n.remove(); } catch (e) { /* ignore */ } });
-  } catch (e) { /* ignore */ }
+    figma.root.findAll(function(n) {
+      if (n.type === 'FRAME') {
+        if (n.getPluginData('canon-src-id') !== '') { annotFrames.push(n); return false; }
+        if (n.name === 'canon-badge') { badges.push(n); return false; }
+      }
+      if (n.type === 'COMPONENT' && n.getPluginData('canon') !== '') {
+        canonComponents.push(n);
+      }
+      return false;
+    });
+  } catch (e) { /* ignore — proceed with whatever was collected */ }
 
-  // Clear all component canon data
-  try {
-    const allComponents = figma.root.findAll(n => n.type === 'COMPONENT');
-    allComponents.forEach(n => { try { clearCanon(n); } catch (e) { /* ignore */ } });
-  } catch (e) { /* ignore */ }
+  // Remove annotation frames, yield, remove badges, yield, clear component data, yield.
+  annotFrames.forEach(function(n) { try { n.remove(); } catch (e) { /* ignore */ } });
+  await new Promise(function(resolve) { setTimeout(resolve, 0); });
+  badges.forEach(function(n) { try { n.remove(); } catch (e) { /* ignore */ } });
+  await new Promise(function(resolve) { setTimeout(resolve, 0); });
+  canonComponents.forEach(function(n) { try { clearCanon(n); } catch (e) { /* ignore */ } });
+  await new Promise(function(resolve) { setTimeout(resolve, 0); })
 
   // Clear root pluginData — clear both legacy single-entry and chunked formats.
   // Strategy: read meta to get the known chunk count, then also sweep a fixed
