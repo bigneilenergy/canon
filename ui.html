@@ -2673,7 +2673,7 @@ function handleScanCancelled() {
   $('scan-ring-pct').textContent = '0';
   $('lib-scanning').style.display = 'none';
   $('lib-cancel-btn').style.display = 'none';
-  $('lib-rescan-btn').style.display = '';
+  $('lib-rescan-btn').style.display = state.scanData ? '' : 'none';
   if (!state.scanData) $('lib-first-use').style.display = 'flex';
 }
 
