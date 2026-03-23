@@ -533,11 +533,10 @@ html, body {
 /* ── Library tab ────────────────────────────────────────────────────────────── */
 #library-panel {
   flex: 1;
+  min-height: 0;
   overflow-y: scroll;
   overflow-x: hidden;
   padding-bottom: 16px;
-  display: flex;
-  flex-direction: column;
 }
 .lib-header {
   display: flex;
@@ -804,13 +803,18 @@ html, body {
   padding: 40px 24px;
 }
 #lib-scanning {
+  position: absolute;
+  top: 40px; /* height of .lib-header */
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 10;
+  background: var(--bg);
   display: none;
   flex-direction: column;
   align-items: center;
   justify-content: center;
   gap: 12px;
-  flex: 1;
-  min-height: 300px;
 }
 .lib-last-scan {
   padding: 6px 14px;
@@ -849,9 +853,9 @@ html, body {
 }
 .lib-section.collapsed .lib-section-collapse { transform: rotate(-90deg); }
 .lib-section-body {
-  max-height: 600px;
+  max-height: 200000px;
   overflow: hidden;
-  transition: max-height 0.35s cubic-bezier(0.4, 0, 0.2, 1), opacity 0.25s ease;
+  transition: max-height 0.5s cubic-bezier(0.4, 0, 0.2, 1), opacity 0.25s ease;
   opacity: 1;
 }
 .lib-section.collapsed .lib-section-body {
@@ -917,20 +921,6 @@ html, body {
 .lib-item-status.review { color: var(--accent); }
 .lib-item-status.draft { color: var(--text-sub); }
 .lib-item-status.deprecated { color: var(--red-text); }
-.lib-load-more {
-  display: block;
-  width: 100%;
-  padding: 8px;
-  text-align: center;
-  font-size: 10px;
-  color: var(--text-sub);
-  background: transparent;
-  border: none;
-  cursor: pointer;
-  transition: color 0.15s;
-}
-.lib-load-more:hover { color: var(--text); }
-
 /* ── Batch actions ──────────────────────────────────────────────────────────── */
 #lib-batch {
   display: none;
@@ -1390,6 +1380,7 @@ html, body {
   50%  { border-color: rgba(245,166,35,0.8); }
   100% { border-color: rgba(245,166,35,0.2); }
 }
+
 </style>
 </head>
 <body>
@@ -1579,6 +1570,27 @@ html, body {
           <button class="lib-startover-no" id="lib-startover-no">Keep partial</button>
         </span>
       </div>
+      <!-- Scanning overlay — covers library-panel when active -->
+      <div id="lib-scanning">
+        <div style="position:relative; width:96px; height:96px;">
+          <svg width="96" height="96" viewBox="0 0 96 96" style="position:absolute;top:0;left:0;">
+            <circle cx="48" cy="48" r="40" fill="none" stroke="rgba(255,255,255,0.08)" stroke-width="3"/>
+            <circle id="scan-ring" cx="48" cy="48" r="40" fill="none"
+              stroke="var(--accent)" stroke-width="3"
+              stroke-linecap="round"
+              stroke-dasharray="251.3"
+              stroke-dashoffset="251.3"
+              transform="rotate(-90 48 48)"
+              style="transition: stroke-dashoffset 0.4s ease;"/>
+          </svg>
+          <div style="position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;">
+            <span id="scan-ring-pct" style="font-size:28px;font-weight:700;color:rgba(255,255,255,0.9);line-height:1;">0</span>
+            <span style="font-size:11px;color:rgba(255,255,255,0.4);">%</span>
+          </div>
+        </div>
+        <span id="scan-status-text" style="font-size:11px;color:rgba(255,255,255,0.4);text-align:center;"></span>
+        <button id="gen-cancel-btn" class="gen-cancel-btn" style="display:none;">Cancel</button>
+      </div>
       <div id="library-panel">
         <!-- First use -->
         <div id="lib-first-use">
@@ -1586,27 +1598,6 @@ html, body {
           <div class="state-empty-title">Scan your file</div>
           <div class="state-empty-body" style="margin-bottom:16px">Discover all components and track documentation coverage.</div>
           <button class="btn btn-primary" id="lib-scan-btn" style="width:140px">Scan file</button>
-        </div>
-        <!-- Scanning -->
-        <div id="lib-scanning" style="padding:24px 14px;">
-          <div style="position:relative; width:96px; height:96px;">
-            <svg width="96" height="96" viewBox="0 0 96 96" style="position:absolute;top:0;left:0;">
-              <circle cx="48" cy="48" r="40" fill="none" stroke="rgba(255,255,255,0.08)" stroke-width="3"/>
-              <circle id="scan-ring" cx="48" cy="48" r="40" fill="none"
-                stroke="var(--accent)" stroke-width="3"
-                stroke-linecap="round"
-                stroke-dasharray="251.3"
-                stroke-dashoffset="251.3"
-                transform="rotate(-90 48 48)"
-                style="transition: stroke-dashoffset 0.4s ease;"/>
-            </svg>
-            <div style="position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;">
-              <span id="scan-ring-pct" style="font-size:28px;font-weight:700;color:rgba(255,255,255,0.9);line-height:1;">0</span>
-              <span style="font-size:11px;color:rgba(255,255,255,0.4);">%</span>
-            </div>
-          </div>
-          <span id="scan-status-text" style="font-size:11px;color:rgba(255,255,255,0.4);text-align:center;">Collecting components...</span>
-          <button id="gen-cancel-btn" class="gen-cancel-btn" style="display:none;">Cancel</button>
         </div>
         <!-- Results -->
         <div id="lib-results" style="display:none">
@@ -1898,8 +1889,7 @@ const state = {
   currentStatus: 'draft',
   scanData: null,
   isScanRunning: false,
-  libPage: 0,
-  libPageSize: 50,
+
   badgePosition: 'bot-right',
   badgeMargin: 32,
   hasBadge: false,
@@ -2028,12 +2018,14 @@ window.onmessage = (event) => {
     case 'SELECTION_COMPONENT_SET': handleCompSet(msg.variants, msg.setName); break;
     case 'SCAN_COLLECTING':
       if (state.scanCompleteTimer) { clearTimeout(state.scanCompleteTimer); state.scanCompleteTimer = null; }
+      $('lib-first-use').style.display = 'none';
+      $('lib-results').style.display = 'none';
       $('lib-scanning').style.opacity = '1';
       $('lib-scanning').style.transition = '';
       $('lib-scanning').style.display = 'flex';
       state.isScanRunning = true;
       state.scanStartTime = Date.now();
-      $('scan-status-text').textContent = 'Collecting components...';
+      $('scan-status-text').textContent = 'Scanning your file — this may take a moment';
       $('scan-ring-pct').textContent = '0';
       $('scan-ring').style.strokeDashoffset = '251.3';
       $('lib-cancel-btn').style.display = 'inline-block';
@@ -2544,14 +2536,13 @@ function handleScanProgress(found, total) {
   $('lib-cancel-btn').style.display = 'inline-block';
   $('lib-rescan-btn').style.display = 'none';
   state.isScanRunning = true;
+  $('scan-status-text').textContent = 'Scanning your file — this may take a moment';
   if (total && total > 0) {
     const pct = Math.round((found / total) * 100);
-    $('scan-status-text').textContent = 'Scanning ' + found + ' of ' + total;
     $('scan-ring-pct').textContent = pct;
     const circumference = 251.3;
     $('scan-ring').style.strokeDashoffset = circumference - (pct / 100) * circumference;
   } else {
-    $('scan-status-text').textContent = 'Scanning...';
     $('scan-ring-pct').textContent = '0';
   }
 }
@@ -2763,12 +2754,8 @@ function renderLibSection(title, items, type, collapsed) {
   body.className = 'lib-section-body';
 
   const grouped = groupItems(items);
-  let shownCount = 0;
-  const pageLimit = state.libPageSize;
 
   grouped.forEach(({ pageName, compSets }) => {
-    if (shownCount >= pageLimit) return;
-
     const pageHeader = document.createElement('div');
     pageHeader.className = 'lib-group-header';
     const totalInPage = compSets.reduce((sum, cs) => sum + cs.items.length, 0);
@@ -2776,31 +2763,16 @@ function renderLibSection(title, items, type, collapsed) {
     body.appendChild(pageHeader);
 
     compSets.forEach(({ name: csnName, items: csItems }) => {
-      if (shownCount >= pageLimit) return;
-
       const csnHeader = document.createElement('div');
       csnHeader.className = 'lib-comp-set-header';
       csnHeader.textContent = csnName;
       body.appendChild(csnHeader);
 
       csItems.forEach(item => {
-        if (shownCount >= pageLimit) return;
         body.appendChild(renderLibItem(item, type));
-        shownCount++;
       });
     });
   });
-
-  if (items.length > pageLimit) {
-    const loadMore = document.createElement('button');
-    loadMore.className = 'lib-load-more';
-    loadMore.textContent = 'Load more (' + (items.length - pageLimit) + ' remaining)';
-    loadMore.addEventListener('click', () => {
-      state.libPageSize += 50;
-      renderLibraryResults();
-    });
-    body.appendChild(loadMore);
-  }
 
   section.appendChild(header);
   section.appendChild(body);
@@ -3217,7 +3189,7 @@ function bindEvents() {
   // Library
   $('lib-scan-btn').addEventListener('click', () => {
     $('lib-scanning').style.display = 'flex';
-    $('scan-status-text').textContent = 'Collecting components...';
+    $('scan-status-text').textContent = 'Scanning your file — this may take a moment';
     $('scan-ring-pct').textContent = '0';
     $('scan-ring').style.strokeDashoffset = '251.3';
     $('lib-cancel-btn').style.display = 'inline-block';
@@ -3245,7 +3217,7 @@ function bindEvents() {
       $('lib-scanning').style.display = 'flex';
       $('lib-rescan-btn').style.display = 'none';
       $('lib-cancel-btn').style.display = 'inline-block';
-      $('scan-status-text').textContent = 'Collecting components...';
+      $('scan-status-text').textContent = 'Scanning your file — this may take a moment';
       $('scan-ring-pct').textContent = '0';
       $('scan-ring').style.strokeDashoffset = '251.3';
       state.isScanRunning = true;

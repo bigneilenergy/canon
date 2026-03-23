@@ -131,6 +131,7 @@ function resolveTheme(settings) {
 // ── Scan state ────────────────────────────────────────────────────────────────
 let scanCancelled = false;
 let batchCancelled = false;
+let preCollectedComponents = null; // Holds findAll results from background collect phase
 
 // ── Font loading ──────────────────────────────────────────────────────────────
 async function loadCanonFonts() {
@@ -450,6 +451,21 @@ async function handleSaveSettings(msg) {
       figma.ui.postMessage({ type: 'SETTINGS_SAVED' });
       figma.ui.postMessage({ type: 'SYNC_COMPLETE', pendingRenames: pendingRenames, synced: true });
       return;
+    }
+
+    // First-time setup just completed — collect and process components into scan cache
+    if (settingsUpdates.setup === true && !prevSettings.setup) {
+      const currentSettings = readSettings();
+      figma.ui.postMessage({ type: 'SCAN_COLLECTING' });
+      // Yield long enough for the UI to render the progress ring before blocking work starts.
+      // A single setTimeout(0) is not sufficient in the Figma sandbox on large files —
+      // use a 300ms delay to ensure the message is delivered and rendered.
+      await new Promise(resolve => setTimeout(resolve, 300));
+      if (preCollectedComponents === null) {
+        await collectComponents();
+      }
+      await processCollectedComponents(preCollectedComponents, currentSettings);
+      preCollectedComponents = null;
     }
   }
 
@@ -1956,6 +1972,93 @@ async function handleResumeBatch(msg) {
   await handleBatchSuggest(msg);
 }
 
+async function collectComponents() {
+  const allComponents = [];
+  for (const page of figma.root.children) {
+    try {
+      const nodes = page.findAll(function(n) { return n.type === 'COMPONENT'; });
+      allComponents.push.apply(allComponents, nodes);
+    } catch (e) {
+      console.log('canon collect: page', page.name, 'failed', e.message);
+    }
+  }
+  preCollectedComponents = allComponents;
+}
+
+async function processCollectedComponents(components, settings) {
+  if (!components || components.length === 0) {
+    // No components found — post empty scan result so Library tab shows correctly
+    const index = { ts: Date.now(), items: [], orphaned: [] };
+    await writeScanCache(index);
+    figma.ui.postMessage({ type: 'SCAN_COMPLETE', payload: Object.assign({}, index, { pendingRenames: [] }) });
+    return;
+  }
+
+  const total = components.length;
+  figma.ui.postMessage({ type: 'SCAN_PROGRESS', found: 0, total });
+
+  const items = [];
+  for (var i = 0; i < components.length; i++) {
+    if (scanCancelled) {
+      figma.ui.postMessage({ type: 'SCAN_CANCELLED' });
+      return;
+    }
+    const comp = components[i];
+    const data = readCanon(comp);
+    const page = findPageForNode(comp);
+    const item = {
+      id: comp.id,
+      key: comp.key || '',
+      pg: page ? page.id : '',
+      pageName: page ? page.name : '',
+      name: comp.name,
+      dn: displayName(comp.name, settings),
+      csn: (comp.parent && comp.parent.type === 'COMPONENT_SET') ? comp.parent.name : '',
+    };
+    if (data.s) item.s = data.s;
+    if (data.fid) item.doc = true;
+    if (data.sys) item.sys = data.sys;
+    if (item.doc) {
+      item.desc      = !!(data.designRationale && data.designRationale.length > 0);
+      item.usage     = !!(data.wtu && data.wtu.length > 0) || !!(data.wntu && data.wntu.length > 0);
+      item.props     = !!(data.vg && data.vg.length > 0);
+      item.anatomy   = !!(data.sl && data.sl.length > 0);
+      item.code      = !!(data.a11y && data.a11y.length > 0);
+      item.rationale = !!(data.con && data.con.length > 0);
+      item.score     = computeHealthScore(comp, data);
+    }
+    items.push(item);
+    if ((i + 1) % 50 === 0 || i === components.length - 1) {
+      figma.ui.postMessage({ type: 'SCAN_PROGRESS', found: i + 1, total });
+    }
+  }
+
+  const orphaned = [];
+  try {
+    const annotationFrames = figma.root.findAll(
+      function(n) { return n.type === 'FRAME' && n.getPluginData('canon-src-id') !== ''; }
+    );
+    for (const node of annotationFrames) {
+      const srcId = node.getPluginData('canon-src-id');
+      if (srcId) {
+        const linked = await figma.getNodeByIdAsync(srcId);
+        if (!linked) {
+          orphaned.push({ frameId: node.id, name: node.name.replace('◆ canon · ', '') });
+        }
+      }
+    }
+  } catch (e) {}
+
+  const index = { ts: Date.now(), items, orphaned };
+  await writeScanCache(index);
+  await figma.clientStorage.setAsync('canonScanState', '');
+
+  const { pendingRenames } = await syncSettings(settings);
+  figma.ui.postMessage({ type: 'SCAN_COMPLETE', payload: Object.assign({}, index, { pendingRenames }) });
+  await syncPageBadges(settings);
+  await redrawBadgeInPlace();
+}
+
 async function performScan(force) {
   // Check cache validity — only serve cache if it has at least 1 item
   if (!force) {
@@ -1968,20 +2071,24 @@ async function performScan(force) {
 
   figma.ui.postMessage({ type: 'SCAN_COLLECTING' });
 
-  const allComponents = [];
-  for (const page of figma.root.children) {
-    var nodes = [];
-    try {
-      nodes = page.findAll(function(n) { return n.type === 'COMPONENT'; });
-    } catch (e) {
-      console.log('canon scan: page', page.name, 'scan failed', e.message);
+  // Use pre-collected components if available, otherwise collect now
+  let components;
+  if (preCollectedComponents !== null) {
+    components = preCollectedComponents;
+    preCollectedComponents = null; // Consume — don't reuse on subsequent scans
+  } else {
+    const allComponents = [];
+    for (const page of figma.root.children) {
+      var nodes = [];
+      try {
+        nodes = page.findAll(function(n) { return n.type === 'COMPONENT'; });
+      } catch (e) {
+        console.log('canon scan: page', page.name, 'scan failed', e.message);
+      }
+      allComponents.push.apply(allComponents, nodes);
     }
-    console.log('canon scan: page', page.name, 'found', nodes.length, 'components');
-    allComponents.push.apply(allComponents, nodes);
+    components = allComponents;
   }
-  console.log('canon scan found:', allComponents.length);
-
-  const components = allComponents;
 
   if (scanCancelled) {
     figma.ui.postMessage({ type: 'SCAN_CANCELLED' });
