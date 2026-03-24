@@ -1017,6 +1017,15 @@ html, body {
   font-size: 10px;
   color: var(--text-sub);
 }
+.fdn-doc-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: rgba(255,255,255,0.15);
+  flex-shrink: 0;
+  transition: background 0.2s;
+}
+.fdn-doc-dot.documented { background: var(--green-text); }
 .fdn-chevron {
   width: 10px;
   height: 10px;
@@ -4026,9 +4035,14 @@ function renderFoundations(payload) {
     var groupEl = document.createElement('div');
     groupEl.className = 'fdn-group';
 
+    var groupKey = group.type + ':' + group.prefix;
+    var saved = docs[groupKey] || {};
+    var isDocumented = !!(saved.desc || saved.usage || saved.donts);
+
     var header = document.createElement('div');
     header.className = 'fdn-group-header';
     header.innerHTML =
+      '<span class="fdn-doc-dot' + (isDocumented ? ' documented' : '') + '"></span>' +
       '<span class="fdn-group-name">' + group.prefix + '</span>' +
       '<span class="fdn-group-meta">' +
         '<span class="fdn-type-badge">' + group.type + '</span>' +
@@ -4070,8 +4084,8 @@ function renderFoundations(payload) {
       body.appendChild(itemEl);
     }
 
-    var groupKey = group.type + ':' + group.prefix;
-    var saved = docs[groupKey] || {};
+    groupKey = group.type + ':' + group.prefix;
+    saved = docs[groupKey] || {};
     var docEl = document.createElement('div');
     docEl.className = 'fdn-doc-fields';
     docEl.setAttribute('data-fdn-key', groupKey);
