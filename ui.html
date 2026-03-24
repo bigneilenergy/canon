@@ -1062,6 +1062,45 @@ html, body {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.fdn-doc-fields {
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.fdn-doc-field-label {
+  font-size: 10px;
+  color: var(--text-sub);
+  margin-bottom: 3px;
+  font-weight: 500;
+  letter-spacing: 0.02em;
+}
+.fdn-doc-textarea {
+  width: 100%;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  color: var(--text);
+  font-size: 11px;
+  line-height: 1.5;
+  padding: 6px 8px;
+  resize: none;
+  min-height: 54px;
+  font-family: inherit;
+  box-sizing: border-box;
+}
+.fdn-doc-textarea:focus { border-color: var(--accent); outline: none; }
+.fdn-doc-textarea::placeholder { color: var(--text-sub); opacity: 0.6; }
+.fdn-saved-indicator {
+  font-size: 10px;
+  color: var(--text-sub);
+  opacity: 0;
+  transition: opacity 0.2s;
+  text-align: right;
+}
+.fdn-saved-indicator.visible { opacity: 1; }
 
 /* ── Settings drawer ────────────────────────────────────────────────────────── */
 #settings-drawer {
@@ -2300,6 +2339,7 @@ window.onmessage = (event) => {
       break;
     }
     case 'FOUNDATIONS_DATA':    renderFoundations(msg.payload);      break;
+    case 'FOUNDATIONS_SAVED':   break;
     case 'ERROR':               showError(msg.message);              break;
   }
 };
@@ -3840,6 +3880,7 @@ function loadFoundations() {
 }
 
 function renderFoundations(payload) {
+  var docs = payload.docs || {};
   var groups = [];
 
   // ── Variables ─────────────────────────────────────────────────────────────
@@ -3968,6 +4009,47 @@ function renderFoundations(payload) {
         valueHtml;
       body.appendChild(itemEl);
     }
+
+    var groupKey = group.type + ':' + group.prefix;
+    var saved = docs[groupKey] || {};
+    var docEl = document.createElement('div');
+    docEl.className = 'fdn-doc-fields';
+    var fieldDefs = [
+      { key: 'desc',  label: 'Description',  placeholder: 'What this token group is for' },
+      { key: 'usage', label: 'Usage notes',   placeholder: 'When and how to use these tokens' },
+      { key: 'donts', label: 'Do / don\'t',   placeholder: 'Common mistakes or things to avoid' },
+    ];
+    var savedIndicator = document.createElement('div');
+    savedIndicator.className = 'fdn-saved-indicator';
+    savedIndicator.textContent = 'Saved';
+    for (var fdi = 0; fdi < fieldDefs.length; fdi++) {
+      var fd = fieldDefs[fdi];
+      var labelEl = document.createElement('div');
+      labelEl.className = 'fdn-doc-field-label';
+      labelEl.textContent = fd.label;
+      var ta = document.createElement('textarea');
+      ta.className = 'fdn-doc-textarea';
+      ta.placeholder = fd.placeholder;
+      ta.value = saved[fd.key] || '';
+      ta.rows = 3;
+      ta.addEventListener('blur', (function(gKey, dEl, ind) {
+        return function() {
+          var allTas = dEl.querySelectorAll('.fdn-doc-textarea');
+          var fKeys = ['desc', 'usage', 'donts'];
+          var currentFields = {};
+          for (var ti2 = 0; ti2 < allTas.length; ti2++) {
+            currentFields[fKeys[ti2]] = allTas[ti2].value.trim();
+          }
+          send('SAVE_FOUNDATIONS', { groupKey: gKey, fields: currentFields });
+          ind.classList.add('visible');
+          setTimeout(function() { ind.classList.remove('visible'); }, 1200);
+        };
+      })(groupKey, docEl, savedIndicator));
+      docEl.appendChild(labelEl);
+      docEl.appendChild(ta);
+    }
+    docEl.appendChild(savedIndicator);
+    body.appendChild(docEl);
 
     header.addEventListener('click', (function(el) {
       return function() { el.classList.toggle('open'); };

@@ -312,6 +312,7 @@ figma.ui.onmessage = async (msg) => {
     case 'APPLY_RENAMES':          await handleApplyRenames(msg);              break;
     case 'SAVE_METRICS_COLLAPSED': figma.clientStorage.setAsync('canonMetricsCollapsed', msg.value === true); break;
     case 'GET_FOUNDATIONS':        await handleGetFoundations();                break;
+    case 'SAVE_FOUNDATIONS':       await handleSaveFoundations(msg);            break;
     default:
       console.warn('[canon] Unknown message type:', msg.type);
   }
@@ -3720,7 +3721,24 @@ async function handleGetFoundations() {
     }
   } catch (e) {}
 
+  var fdnRaw = figma.root.getPluginData('canonFoundations');
+  var fdnDocs = {};
+  if (fdnRaw) { try { fdnDocs = JSON.parse(fdnRaw); } catch (e) {} }
+  result.docs = fdnDocs;
+
   figma.ui.postMessage({ type: 'FOUNDATIONS_DATA', payload: result });
+}
+
+async function handleSaveFoundations(msg) {
+  var key = msg.groupKey;
+  var fields = msg.fields;
+  if (!key || !fields) return;
+  var raw = figma.root.getPluginData('canonFoundations');
+  var data = {};
+  if (raw) { try { data = JSON.parse(raw); } catch (e) {} }
+  data[key] = fields;
+  figma.root.setPluginData('canonFoundations', JSON.stringify(data));
+  figma.ui.postMessage({ type: 'FOUNDATIONS_SAVED', groupKey: key });
 }
 
 async function handleResetAll() {
@@ -3756,6 +3774,7 @@ async function handleResetAll() {
   // is missing or malformed.
   figma.root.setPluginData('canonSettings', '');
   figma.root.setPluginData('canonScan', '');
+  figma.root.setPluginData('canonFoundations', '');
   var knownChunks = 0;
   var rawMeta = figma.root.getPluginData('canonScanMeta');
   if (rawMeta) {
