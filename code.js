@@ -172,6 +172,38 @@ function writeSettings(updates) {
   figma.root.setPluginData('canonSettings', JSON.stringify(merged));
 }
 
+// ── Sync-settings snapshot ─────────────────────────────────────────────────────
+// Stores the five settings that syncSettings monitors so subsequent opens can
+// skip the full per-frame traversal when nothing has changed.
+function readLastSyncSettings() {
+  var raw = figma.root.getPluginData('canonLastSyncSettings');
+  if (!raw) return null;
+  try { return JSON.parse(raw); } catch (e) { return null; }
+}
+
+function writeLastSyncSettings(settings) {
+  var snap = {
+    theme:     settings.theme     || 'dark',
+    framework: settings.framework || 'none',
+    conv:      settings.conv      || 'slash',
+    accent:    settings.accent    || '#F5A623',
+    loc:       settings.loc       || 'adjacent',
+  };
+  figma.root.setPluginData('canonLastSyncSettings', JSON.stringify(snap));
+}
+
+function settingsMatchLastSync(settings) {
+  var last = readLastSyncSettings();
+  if (!last) return false;
+  return (
+    (settings.theme     || 'dark')     === last.theme     &&
+    (settings.framework || 'none')     === last.framework &&
+    (settings.conv      || 'slash')    === last.conv      &&
+    (settings.accent    || '#F5A623')  === last.accent    &&
+    (settings.loc       || 'adjacent') === last.loc
+  );
+}
+
 function deepMerge(target, source) {
   const result = Object.assign({}, target);
   for (const key of Object.keys(source)) {
@@ -449,6 +481,7 @@ async function handleSaveSettings(msg) {
       }
       const currentSettings = readSettings();
       const { pendingRenames } = await syncSettings(currentSettings);
+      writeLastSyncSettings(currentSettings);
       await syncPageBadges(currentSettings);
       await redrawBadgeInPlace();
       figma.ui.postMessage({ type: 'SETTINGS_SAVED' });
@@ -2890,6 +2923,12 @@ async function syncSettings(settings) {
   const documented = scan.items.filter(function(i) { return i.doc; });
   if (documented.length === 0) return { pendingRenames: [] };
 
+  // If no sync-relevant settings have changed since the last successful sync,
+  // skip the full traversal — nothing will be updated and no renames will be found.
+  if (settingsMatchLastSync(settings)) {
+    return { pendingRenames: [] };
+  }
+
   const pendingRenames = [];
   const currentAccent = settings.accent || '#F5A623';
 
@@ -3013,6 +3052,7 @@ async function syncSettings(settings) {
     }
   }
 
+  try { writeLastSyncSettings(settings); } catch (e) { /* viewer seat — root pluginData is read-only */ }
   return { pendingRenames };
 }
 
@@ -3890,6 +3930,7 @@ async function handleResetAll() {
   figma.root.setPluginData('canonSettings', '');
   figma.root.setPluginData('canonScan', '');
   figma.root.setPluginData('canonFoundations', '');
+  figma.root.setPluginData('canonLastSyncSettings', '');
   var knownChunks = 0;
   var rawMeta = figma.root.getPluginData('canonScanMeta');
   if (rawMeta) {
