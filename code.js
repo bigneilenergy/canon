@@ -875,12 +875,13 @@ async function handleAiSuggestAll() {
 
     const ai = new Set(data.ai || []);
     const updates = {};
-    for (const [field, value] of Object.entries(parsed)) {
-      const f = emptyFields.find(ef => ef.key === field);
-      const truncated = truncateToLimit(value, f ? f.limit : 500);
-      updates[field] = truncated;
-      ai.add(field);
-      figma.ui.postMessage({ type: 'AI_RESULT', field, value: truncated });
+    for (var oi = 0; oi < emptyFields.length; oi++) {
+      var f = emptyFields[oi];
+      if (!parsed[f.key]) continue;
+      var truncated = truncateToLimit(parsed[f.key], f.limit);
+      updates[f.key] = truncated;
+      ai.add(f.key);
+      figma.ui.postMessage({ type: 'AI_RESULT', field: f.key, value: truncated });
     }
     updates.ai = [...ai];
     writeCanon(master, updates);
@@ -3964,10 +3965,11 @@ async function handleBatchSuggest(msg) {
 
       const ai = new Set(data.ai || []);
       const updates = {};
-      for (const [field, value] of Object.entries(parsed)) {
-        const f = emptyFields.find(ef => ef.key === field);
-        updates[field] = truncateToLimit(value, f ? f.limit : 500);
-        ai.add(field);
+      for (var bi = 0; bi < emptyFields.length; bi++) {
+        var bf = emptyFields[bi];
+        if (!parsed[bf.key]) continue;
+        updates[bf.key] = truncateToLimit(parsed[bf.key], bf.limit);
+        ai.add(bf.key);
       }
       updates.ai = [...ai];
       writeCanon(master, updates);
