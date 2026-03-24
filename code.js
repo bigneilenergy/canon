@@ -3573,7 +3573,7 @@ async function runMigration(newLoc) {
   }
 
   if (toMigrate.length === 0) {
-    figma.ui.postMessage({ type: 'MIGRATION_COMPLETE', count: 0 });
+    figma.ui.postMessage({ type: 'MIGRATION_COMPLETE', count: 0, newLoc: newLoc });
     return;
   }
 
@@ -3735,7 +3735,7 @@ async function runMigration(newLoc) {
   }
 
   figma.commitUndo();
-  figma.ui.postMessage({ type: 'MIGRATION_COMPLETE', count });
+  figma.ui.postMessage({ type: 'MIGRATION_COMPLETE', count, newLoc: newLoc });
 }
 
 async function handleMigrateAnnotations() {

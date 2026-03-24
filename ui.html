@@ -2363,6 +2363,7 @@ window.onmessage = (event) => {
       document.querySelectorAll('input[name="s-loc"]').forEach(function(r) { r.disabled = false; });
       const saveLocBtn = document.querySelector('#settings-loc-group')?.closest('.settings-section')?.querySelector('button');
       if (saveLocBtn) saveLocBtn.disabled = false;
+      if (state.settings) state.settings.loc = msg.newLoc;
       if (msg.count > 0) showToast(msg.count + ' annotation' + (msg.count === 1 ? '' : 's') + ' migrated', 'ok');
       break;
     }
