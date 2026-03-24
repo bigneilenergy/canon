@@ -204,6 +204,22 @@ function settingsMatchLastSync(settings) {
   );
 }
 
+// ── Has-documented flag ────────────────────────────────────────────────────────
+// O(1) read — avoids parsing all scan cache chunks on every plugin open.
+// Three values: 'true' = confirmed; 'false' = confirmed none; '' (missing) = unknown.
+// Unknown defaults to true so existing files always run sync on first open after
+// upgrade, bootstrapping the flag correctly via writeLastSyncSettings.
+function readHasDocumented() {
+  var raw = figma.root.getPluginData('canonHasDocumented');
+  return raw !== 'false';
+}
+
+function writeHasDocumented(value) {
+  try {
+    figma.root.setPluginData('canonHasDocumented', value ? 'true' : 'false');
+  } catch (e) { /* viewer seat — read-only */ }
+}
+
 function deepMerge(target, source) {
   const result = Object.assign({}, target);
   for (const key of Object.keys(source)) {
@@ -412,9 +428,9 @@ async function handleInit() {
     return;
   }
 
-  // Only run expensive traversals if this file has documented components in the scan cache.
-  // readScanCache() is an O(1) pluginData read — no node traversal.
-  const hasDocumented = scanData && scanData.items && scanData.items.some(function(i) { return i.doc; });
+  // Only run expensive traversals if this file has documented components.
+  // readHasDocumented() is a single pluginData key read — O(1), no chunk parsing.
+  const hasDocumented = readHasDocumented();
 
   if (hasDocumented) {
     await removePreviewBadges();
@@ -1227,6 +1243,9 @@ async function handlePlaceFrame() {
   // Write frame meta so syncSettings can detect future setting drift
   writeFrameMeta(frame, currentFrameMeta(settings));
 
+  // Mark file as having at least one documented component
+  writeHasDocumented(true);
+
   figma.commitUndo();
   // Zoom to both reference node and annotation frame in adjacent mode so the user
   // can see the relationship; in page mode only the frame is on the current page.
@@ -2028,6 +2047,7 @@ async function processCollectedComponents(components, settings) {
     // No components found — post empty scan result so Library tab shows correctly
     const index = { ts: Date.now(), items: [], orphaned: [] };
     await writeScanCache(index);
+    writeHasDocumented(false);
     figma.ui.postMessage({ type: 'SCAN_COMPLETE', payload: Object.assign({}, index, { pendingRenames: [] }) });
     return;
   }
@@ -2089,6 +2109,7 @@ async function processCollectedComponents(components, settings) {
 
   const index = { ts: Date.now(), items, orphaned };
   await writeScanCache(index);
+  writeHasDocumented(items.some(function(it) { return it.doc; }));
   await figma.clientStorage.setAsync('canonScanState', '');
 
   const { pendingRenames } = await syncSettings(settings);
@@ -2206,6 +2227,7 @@ async function performScan(force) {
   };
 
   await writeScanCache(index);
+  writeHasDocumented(items.some(function(it) { return it.doc; }));
 
   // A completed scan supersedes any partial batch state
   await figma.clientStorage.setAsync('canonScanState', '');
@@ -3569,6 +3591,18 @@ async function handleRemoveAnnotation(msg) {
   }
   frame.remove();
   figma.commitUndo();
+
+  // Best-effort: clear the hasDocumented flag if no documented components remain.
+  // Note: scan cache is stale until next rescan — if the removed component is still
+  // listed as doc:true in the cache, anyRemaining will be true and the flag stays set.
+  // That's intentional: false-positive (runs one extra no-op sync) is safer than
+  // false-negative (skips sync when documented components exist).
+  if (readHasDocumented()) {
+    var remainingScan = readScanCache();
+    var anyRemaining = remainingScan && remainingScan.items &&
+      remainingScan.items.some(function(i) { return i.doc; });
+    if (!anyRemaining) writeHasDocumented(false);
+  }
 }
 
 async function runMigration(newLoc) {
@@ -3931,6 +3965,7 @@ async function handleResetAll() {
   figma.root.setPluginData('canonScan', '');
   figma.root.setPluginData('canonFoundations', '');
   figma.root.setPluginData('canonLastSyncSettings', '');
+  figma.root.setPluginData('canonHasDocumented', '');
   var knownChunks = 0;
   var rawMeta = figma.root.getPluginData('canonScanMeta');
   if (rawMeta) {
@@ -4171,9 +4206,7 @@ function hexToRgb(hex) {
 
 // ── Plugin close: clean up preview badges ────────────────────────────────────
 figma.on('close', async () => {
-  const scan = readScanCache();
-  const hasDocumented = scan && scan.items && scan.items.some(function(i) { return i.doc; });
-  if (hasDocumented) {
+  if (readHasDocumented()) {
     await removePreviewBadges();
   }
 });
