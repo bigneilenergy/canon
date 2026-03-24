@@ -3466,12 +3466,45 @@ async function handleRemoveAnnotation(msg) {
 }
 
 async function runMigration(newLoc) {
-  let toMigrate = [];
-  try {
-    toMigrate = figma.root.findAll(
-      n => n.type === 'FRAME' && n.getPluginData('canon-src-id') !== ''
-    );
-  } catch (e) {}
+  // Collect annotation frames using a shallow traversal:
+  // pages → direct page children → canon-row frames inside section containers.
+  // This avoids findAll and avoids async lookups during collection.
+  // Annotation frames are always inside section containers which are always
+  // direct children of pages — so we never need to go deeper than 3 levels.
+  var toMigrate = [];
+  await loadCanonFonts();
+  for (var pi = 0; pi < figma.root.children.length; pi++) {
+    var pg = figma.root.children[pi];
+    if (pg.type !== 'PAGE') continue;
+    for (var ci = 0; ci < pg.children.length; ci++) {
+      var child = pg.children[ci];
+      if (child.type !== 'FRAME') continue;
+      // Direct annotation frame sitting loose on a page (legacy, pre-section layout)
+      try {
+        if (child.getPluginData('canon-src-id') !== '') {
+          toMigrate.push(child);
+          continue;
+        }
+      } catch (e) {}
+      // Section container — walk into canon-row children
+      try {
+        if (child.getPluginData('canon-section') !== 'true') continue;
+      } catch (e) { continue; }
+      for (var ri = 0; ri < child.children.length; ri++) {
+        var row = child.children[ri];
+        if (row.type !== 'FRAME' || row.name !== 'canon-row') continue;
+        for (var fi = 0; fi < row.children.length; fi++) {
+          var candidate = row.children[fi];
+          if (candidate.type !== 'FRAME') continue;
+          try {
+            if (candidate.getPluginData('canon-src-id') !== '') {
+              toMigrate.push(candidate);
+            }
+          } catch (e) {}
+        }
+      }
+    }
+  }
 
   if (toMigrate.length === 0) {
     figma.ui.postMessage({ type: 'MIGRATION_COMPLETE', count: 0 });
@@ -3486,7 +3519,8 @@ async function runMigration(newLoc) {
     // PASS 1: Move all frames to their target pages without positioning
     const sectionsToReposition = new Map(); // sectionKey → { section, master }
 
-    for (const frame of toMigrate) {
+    for (var i = 0; i < toMigrate.length; i++) {
+      var frame = toMigrate[i];
       const srcId = frame.getPluginData('canon-src-id');
       let master = null;
       if (srcId) { try { master = await figma.getNodeByIdAsync(srcId); } catch (e) {} }
@@ -3522,22 +3556,44 @@ async function runMigration(newLoc) {
       if (showProgress) {
         figma.ui.postMessage({ type: 'MIGRATION_PROGRESS', done: count, total: toMigrate.length });
       }
+      if (i > 0 && i % 5 === 0) {
+        await new Promise(function(resolve) { setTimeout(resolve, 0); });
+      }
     }
 
-    // PASS 2: Reposition all sections now that all frames are on their correct pages
-    for (const [, { section, master }] of sectionsToReposition) {
-      const page = findPageForNode(section);
+    // PASS 2: Reposition all sections now that all frames are on their correct pages.
+    // Track next available Y per ref so sections sharing the same top-level parent
+    // frame are stacked vertically instead of landing at identical coordinates.
+    // Use a plain array + standard for loop — for...of on a Map is not reliably
+    // supported in the Figma plugin sandbox and can cause a silent hang.
+    var sectionEntries = [];
+    sectionsToReposition.forEach(function(val) {
+      sectionEntries.push(val);
+    });
+    var refNextY = {};
+    for (var ei = 0; ei < sectionEntries.length; ei++) {
+      var section = sectionEntries[ei].section;
+      var master = sectionEntries[ei].master;
+      var page = findPageForNode(section);
       if (page && figma.currentPage !== page) {
         await figma.setCurrentPageAsync(page);
       }
       // Re-resolve ref fresh after page switch so absoluteBoundingBox is accurate
-      const ref = resolvePlacementRef(master);
-      placeFrameAdjacent(section, ref);
+      var ref = resolvePlacementRef(master);
+      var bounds = ref.absoluteBoundingBox;
+      if (!bounds) { section.x = 0; section.y = 0; continue; }
+      if (refNextY[ref.id] === undefined) {
+        refNextY[ref.id] = bounds.y + bounds.height + 96;
+      }
+      section.x = bounds.x;
+      section.y = refNextY[ref.id];
+      refNextY[ref.id] = section.y + section.height + 64;
     }
 
   } else {
-    // Dedicated page migration — unchanged
-    for (const frame of toMigrate) {
+    // Dedicated page migration
+    for (var i = 0; i < toMigrate.length; i++) {
+      var frame = toMigrate[i];
       const srcId = frame.getPluginData('canon-src-id');
       let master = null;
       if (srcId) { try { master = await figma.getNodeByIdAsync(srcId); } catch (e) {} }
@@ -3566,6 +3622,9 @@ async function runMigration(newLoc) {
       count++;
       if (showProgress) {
         figma.ui.postMessage({ type: 'MIGRATION_PROGRESS', done: count, total: toMigrate.length });
+      }
+      if (i > 0 && i % 5 === 0) {
+        await new Promise(function(resolve) { setTimeout(resolve, 0); });
       }
     }
   }
