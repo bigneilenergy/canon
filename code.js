@@ -311,6 +311,7 @@ figma.ui.onmessage = async (msg) => {
     case 'SYNC_BADGES':            await handleSyncBadges();                   break;
     case 'APPLY_RENAMES':          await handleApplyRenames(msg);              break;
     case 'SAVE_METRICS_COLLAPSED': figma.clientStorage.setAsync('canonMetricsCollapsed', msg.value === true); break;
+    case 'GET_FOUNDATIONS':        await handleGetFoundations();                break;
     default:
       console.warn('[canon] Unknown message type:', msg.type);
   }
@@ -3667,6 +3668,59 @@ async function runMigration(newLoc) {
 
 async function handleMigrateAnnotations() {
   await runMigration(readSettings().loc || 'adjacent');
+}
+
+async function handleGetFoundations() {
+  var result = { variables: [], textStyles: [], effectStyles: [], paintStyles: [] };
+
+  // Variables
+  try {
+    var allVars = figma.variables.getLocalVariables();
+    for (var vi = 0; vi < allVars.length; vi++) {
+      var v = allVars[vi];
+      result.variables.push({ name: v.name, resolvedType: v.resolvedType || '' });
+    }
+  } catch (e) {}
+
+  // Text styles
+  try {
+    var textStyles = figma.getLocalTextStyles();
+    for (var ti = 0; ti < textStyles.length; ti++) {
+      var ts = textStyles[ti];
+      result.textStyles.push({ name: ts.name, fontSize: ts.fontSize || '' });
+    }
+  } catch (e) {}
+
+  // Effect styles
+  try {
+    var effectStyles = figma.getLocalEffectStyles();
+    for (var ei = 0; ei < effectStyles.length; ei++) {
+      var es = effectStyles[ei];
+      result.effectStyles.push({ name: es.name });
+    }
+  } catch (e) {}
+
+  // Paint styles
+  try {
+    var paintStyles = figma.getLocalPaintStyles();
+    for (var pi = 0; pi < paintStyles.length; pi++) {
+      var ps = paintStyles[pi];
+      var paintData = null;
+      try {
+        var paint = ps.paints && ps.paints[0];
+        if (paint && paint.type === 'SOLID') {
+          paintData = {
+            r: Math.round(paint.color.r * 255),
+            g: Math.round(paint.color.g * 255),
+            b: Math.round(paint.color.b * 255)
+          };
+        }
+      } catch (e2) {}
+      result.paintStyles.push({ name: ps.name, paint: paintData });
+    }
+  } catch (e) {}
+
+  figma.ui.postMessage({ type: 'FOUNDATIONS_DATA', payload: result });
 }
 
 async function handleResetAll() {
