@@ -882,6 +882,7 @@ async function handleAiSuggestAll() {
       updates[f.key] = truncated;
       ai.add(f.key);
       figma.ui.postMessage({ type: 'AI_RESULT', field: f.key, value: truncated });
+      await new Promise(function(resolve) { setTimeout(resolve, 32); });
     }
     updates.ai = [...ai];
     writeCanon(master, updates);
@@ -3695,12 +3696,19 @@ async function runMigration(newLoc) {
   }
 
   // Arrange sections and clean up empty ones on all affected pages
-  for (const page of affectedPages) {
+  var affectedPagesArr = [];
+  affectedPages.forEach(function(p) { affectedPagesArr.push(p); });
+  for (var api = 0; api < affectedPagesArr.length; api++) {
+    var page = affectedPagesArr[api];
     arrangeSectionsHorizontally(page);
-    for (const child of [...page.children]) {
+    var pageChildren = [];
+    for (var pci = 0; pci < page.children.length; pci++) { pageChildren.push(page.children[pci]); }
+    for (var pci2 = 0; pci2 < pageChildren.length; pci2++) {
+      var child = pageChildren[pci2];
       if (child.type !== 'FRAME' || child.getPluginData('canon-section') !== 'true') continue;
-      let hasFrames = false;
-      for (const grandchild of child.children) {
+      var hasFrames = false;
+      for (var gci = 0; gci < child.children.length; gci++) {
+        var grandchild = child.children[gci];
         if (grandchild.type === 'FRAME' && grandchild.name === 'canon-row') {
           if (grandchild.children.length > 0) { hasFrames = true; break; }
         } else if (grandchild.type === 'FRAME' && grandchild.getPluginData('canon-frame-meta') !== '') {

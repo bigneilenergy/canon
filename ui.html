@@ -1083,8 +1083,9 @@ html, body {
   font-size: 10px;
   color: var(--text-sub);
   margin-bottom: 3px;
-  font-weight: 500;
-  letter-spacing: 0.02em;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
 }
 .fdn-doc-textarea {
   width: 100%;
@@ -2391,6 +2392,13 @@ window.onmessage = (event) => {
           updatedFields[fKeys3[uti]] = allTas2[uti].value.trim();
         }
         send('SAVE_FOUNDATIONS', { groupKey: msg.groupKey, fields: updatedFields });
+        // Update dot live
+        var aiHasContent = !!(updatedFields.desc || updatedFields.usage || updatedFields.donts);
+        var aiDotEl = fdnDocEl.closest('.fdn-group') && fdnDocEl.closest('.fdn-group').querySelector('.fdn-doc-dot');
+        if (aiDotEl) {
+          if (aiHasContent) { aiDotEl.classList.add('documented'); }
+          else { aiDotEl.classList.remove('documented'); }
+        }
       }
       break;
     }
@@ -4116,6 +4124,13 @@ function renderFoundations(payload) {
             currentFields[fKeys[ti2]] = allTas[ti2].value.trim();
           }
           send('SAVE_FOUNDATIONS', { groupKey: gKey, fields: currentFields });
+          // Update dot live
+          var hasContent = !!(currentFields.desc || currentFields.usage || currentFields.donts);
+          var dotEl = dEl.closest('.fdn-group') && dEl.closest('.fdn-group').querySelector('.fdn-doc-dot');
+          if (dotEl) {
+            if (hasContent) { dotEl.classList.add('documented'); }
+            else { dotEl.classList.remove('documented'); }
+          }
           ind.classList.add('visible');
           setTimeout(function() { ind.classList.remove('visible'); }, 1200);
         };
