@@ -1101,6 +1101,24 @@ html, body {
   text-align: right;
 }
 .fdn-saved-indicator.visible { opacity: 1; }
+.fdn-field-footer {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 3px;
+}
+.fdn-suggest-btn {
+  font-size: 10px;
+  font-weight: 500;
+  color: var(--accent);
+  background: transparent;
+  border: none;
+  padding: 2px 4px;
+  cursor: pointer;
+  border-radius: 3px;
+  font-family: inherit;
+}
+.fdn-suggest-btn:hover { background: var(--accent-sub); }
+.fdn-suggest-btn:disabled { opacity: 0.4; cursor: not-allowed; }
 
 /* ── Settings drawer ────────────────────────────────────────────────────────── */
 #settings-drawer {
@@ -2340,6 +2358,48 @@ window.onmessage = (event) => {
     }
     case 'FOUNDATIONS_DATA':    renderFoundations(msg.payload);      break;
     case 'FOUNDATIONS_SAVED':   break;
+    case 'FOUNDATIONS_AI_RESULT': {
+      var safeKey = msg.groupKey.replace(/"/g, '\\"');
+      var fdnDocEl = document.querySelector('[data-fdn-key="' + safeKey + '"]');
+      if (fdnDocEl) {
+        var fKeys2 = ['desc', 'usage', 'donts'];
+        var fIdx = fKeys2.indexOf(msg.fieldKey);
+        var tas = fdnDocEl.querySelectorAll('.fdn-doc-textarea');
+        if (fIdx !== -1 && tas[fIdx]) {
+          tas[fIdx].value = msg.value;
+          tas[fIdx].disabled = false;
+        }
+        var btns = fdnDocEl._suggestBtns || [];
+        for (var rbi = 0; rbi < btns.length; rbi++) {
+          btns[rbi].disabled = false;
+          btns[rbi].textContent = '◆ Suggest';
+        }
+        // Auto-save the new value
+        var allTas2 = fdnDocEl.querySelectorAll('.fdn-doc-textarea');
+        var fKeys3 = ['desc', 'usage', 'donts'];
+        var updatedFields = {};
+        for (var uti = 0; uti < allTas2.length; uti++) {
+          updatedFields[fKeys3[uti]] = allTas2[uti].value.trim();
+        }
+        send('SAVE_FOUNDATIONS', { groupKey: msg.groupKey, fields: updatedFields });
+      }
+      break;
+    }
+    case 'FOUNDATIONS_AI_ERROR': {
+      var safeKeyErr = msg.groupKey ? msg.groupKey.replace(/"/g, '\\"') : '';
+      var fdnDocElErr = safeKeyErr ? document.querySelector('[data-fdn-key="' + safeKeyErr + '"]') : null;
+      if (fdnDocElErr) {
+        var errTas = fdnDocElErr.querySelectorAll('.fdn-doc-textarea');
+        for (var eti = 0; eti < errTas.length; eti++) errTas[eti].disabled = false;
+        var errBtns = fdnDocElErr._suggestBtns || [];
+        for (var ebi = 0; ebi < errBtns.length; ebi++) {
+          errBtns[ebi].disabled = false;
+          errBtns[ebi].textContent = '◆ Suggest';
+        }
+      }
+      showToast(msg.message || 'Suggestion failed.', 'error');
+      break;
+    }
     case 'ERROR':               showError(msg.message);              break;
   }
 };
@@ -4014,6 +4074,7 @@ function renderFoundations(payload) {
     var saved = docs[groupKey] || {};
     var docEl = document.createElement('div');
     docEl.className = 'fdn-doc-fields';
+    docEl.setAttribute('data-fdn-key', groupKey);
     var fieldDefs = [
       { key: 'desc',  label: 'Description',  placeholder: 'What this token group is for' },
       { key: 'usage', label: 'Usage notes',   placeholder: 'When and how to use these tokens' },
@@ -4045,9 +4106,48 @@ function renderFoundations(payload) {
           setTimeout(function() { ind.classList.remove('visible'); }, 1200);
         };
       })(groupKey, docEl, savedIndicator));
+
+      var fieldFooter = document.createElement('div');
+      fieldFooter.className = 'fdn-field-footer';
+      var suggestBtn = document.createElement('button');
+      suggestBtn.className = 'fdn-suggest-btn';
+      suggestBtn.textContent = '◆ Suggest';
+      suggestBtn.addEventListener('click', (function(gKey, gType, pref, fKey, textarea, dEl, thisBtn) {
+        return function() {
+          // Use dEl._suggestBtns (populated after loop) to disable all sibling buttons
+          var btns = dEl._suggestBtns || [];
+          for (var bi = 0; bi < btns.length; bi++) btns[bi].disabled = true;
+          textarea.disabled = true;
+          thisBtn.textContent = 'Generating...';
+          var allTas = dEl.querySelectorAll('.fdn-doc-textarea');
+          var fKeys = ['desc', 'usage', 'donts'];
+          var existingFields = {};
+          for (var ti3 = 0; ti3 < allTas.length; ti3++) {
+            existingFields[fKeys[ti3]] = allTas[ti3].value.trim();
+          }
+          send('FOUNDATIONS_AI_SUGGEST', {
+            groupKey: gKey,
+            fieldKey: fKey,
+            groupType: gType,
+            prefix: pref,
+            existingFields: existingFields,
+          });
+        };
+      })(groupKey, group.type, group.prefix, fd.key, ta, docEl, suggestBtn));
+
+      fieldFooter.appendChild(suggestBtn);
       docEl.appendChild(labelEl);
       docEl.appendChild(ta);
+      docEl.appendChild(fieldFooter);
     }
+    // Collect all suggest buttons after the loop so click handlers can disable siblings
+    var allSuggestBtns = docEl.querySelectorAll('.fdn-suggest-btn');
+    var btnArray = [];
+    for (var bi2 = 0; bi2 < allSuggestBtns.length; bi2++) {
+      btnArray.push(allSuggestBtns[bi2]);
+    }
+    docEl._suggestBtns = btnArray;
+    docEl._groupKey = groupKey;
     docEl.appendChild(savedIndicator);
     body.appendChild(docEl);
 
@@ -4058,6 +4158,10 @@ function renderFoundations(payload) {
     groupEl.appendChild(header);
     groupEl.appendChild(body);
     listEl.appendChild(groupEl);
+    if (state.isViewer) {
+      var vBtns = groupEl.querySelectorAll('.fdn-suggest-btn');
+      for (var vbi = 0; vbi < vBtns.length; vbi++) vBtns[vbi].style.display = 'none';
+    }
   }
 }
 

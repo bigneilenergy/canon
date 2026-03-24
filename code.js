@@ -313,6 +313,7 @@ figma.ui.onmessage = async (msg) => {
     case 'SAVE_METRICS_COLLAPSED': figma.clientStorage.setAsync('canonMetricsCollapsed', msg.value === true); break;
     case 'GET_FOUNDATIONS':        await handleGetFoundations();                break;
     case 'SAVE_FOUNDATIONS':       await handleSaveFoundations(msg);            break;
+    case 'FOUNDATIONS_AI_SUGGEST': await handleFoundationsAiSuggest(msg);       break;
     default:
       console.warn('[canon] Unknown message type:', msg.type);
   }
@@ -3279,6 +3280,7 @@ async function handleExport(msg) {
 
   if (format === 'json') {
     const components = documented.map(function(e) { return buildJsonEntry(e.node, e.data, settings); });
+    var foundationsGroups = buildFoundationsExport();
     const output = {
       canon: {
         version: '1.0',
@@ -3288,6 +3290,7 @@ async function handleExport(msg) {
           key: figma.fileKey || '',
         },
         components,
+        foundations: foundationsGroups,
       },
     };
     figma.ui.postMessage({
@@ -3301,6 +3304,11 @@ async function handleExport(msg) {
     const files = documented.map(function(e) {
       return { name: markdownFilename(e.node), content: buildMarkdownEntry(e.node, e.data, settings) };
     });
+    var fdnGroups = buildFoundationsExport();
+    var fdnMd = buildFoundationsMarkdown(fdnGroups);
+    if (fdnMd) {
+      files.push({ name: 'foundations.md', content: fdnMd });
+    }
     figma.ui.postMessage({
       type: 'EXPORT_DATA',
       format: 'markdown',
@@ -3414,6 +3422,60 @@ function buildMarkdownEntry(node, data, settings) {
     lines.push('');
   }
 
+  return lines.join('\n');
+}
+
+function buildFoundationsExport() {
+  var raw = figma.root.getPluginData('canonFoundations');
+  var docs = {};
+  if (raw) { try { docs = JSON.parse(raw); } catch (e) {} }
+  var groups = [];
+  var keys = Object.keys(docs);
+  for (var ki = 0; ki < keys.length; ki++) {
+    var key = keys[ki];
+    var parts = key.split(':');
+    if (parts.length < 2) continue;
+    var type = parts[0];
+    var prefix = parts.slice(1).join(':');
+    var fields = docs[key] || {};
+    if (!fields.desc && !fields.usage && !fields.donts) continue;
+    groups.push({
+      key: key,
+      type: type,
+      prefix: prefix,
+      description: fields.desc || '',
+      usageNotes: fields.usage || '',
+      donts: fields.donts || '',
+    });
+  }
+  groups.sort(function(a, b) {
+    var ap = a.prefix.toLowerCase();
+    var bp = b.prefix.toLowerCase();
+    if (ap !== bp) return ap < bp ? -1 : 1;
+    return a.type < b.type ? -1 : 1;
+  });
+  return groups;
+}
+
+function buildFoundationsMarkdown(groups) {
+  if (!groups || groups.length === 0) return null;
+  var lines = [
+    '---',
+    'type: foundations',
+    'exportedAt: ' + new Date().toISOString(),
+    '---',
+    '',
+    '# Foundations',
+    '',
+  ];
+  for (var gi = 0; gi < groups.length; gi++) {
+    var g = groups[gi];
+    lines.push('## ' + g.prefix + ' (' + g.type + ')');
+    lines.push('');
+    if (g.description) { lines.push('### Description'); lines.push(g.description); lines.push(''); }
+    if (g.usageNotes)  { lines.push('### Usage Notes'); lines.push(g.usageNotes);  lines.push(''); }
+    if (g.donts)       { lines.push('### Do / Don\'t'); lines.push(g.donts);        lines.push(''); }
+  }
   return lines.join('\n');
 }
 
@@ -3739,6 +3801,50 @@ async function handleSaveFoundations(msg) {
   data[key] = fields;
   figma.root.setPluginData('canonFoundations', JSON.stringify(data));
   figma.ui.postMessage({ type: 'FOUNDATIONS_SAVED', groupKey: key });
+}
+
+async function handleFoundationsAiSuggest(msg) {
+  var groupKey = msg.groupKey;   // e.g. "Variable:color"
+  var fieldKey = msg.fieldKey;   // 'desc' | 'usage' | 'donts'
+  var groupType = msg.groupType; // 'Variable' | 'Text' | 'Effect' | 'Paint'
+  var prefix = msg.prefix;       // e.g. "color"
+  var existingFields = msg.existingFields || {};
+
+  if (!groupKey || !fieldKey || !prefix) return;
+
+  var provider = null;
+  var apiKey = null;
+  try {
+    provider = await figma.clientStorage.getAsync('canonProvider');
+    apiKey = await figma.clientStorage.getAsync('canonApiKey');
+  } catch (e) {}
+
+  if (!apiKey) {
+    figma.ui.postMessage({ type: 'FOUNDATIONS_AI_ERROR', groupKey: groupKey, fieldKey: fieldKey, code: 'no_key', message: 'No API key. Add one in Settings.' });
+    return;
+  }
+
+  var fieldLabels = { desc: 'Description', usage: 'Usage notes', donts: 'Do / don\'t' };
+  var fieldLabel = fieldLabels[fieldKey] || fieldKey;
+  var limits = { desc: 300, usage: 300, donts: 200 };
+  var limit = limits[fieldKey] || 300;
+
+  var existingContext = '';
+  if (existingFields.desc)  existingContext += '\nDescription: '  + existingFields.desc;
+  if (existingFields.usage) existingContext += '\nUsage notes: '  + existingFields.usage;
+  if (existingFields.donts) existingContext += '\nDo / don\'t: ' + existingFields.donts;
+
+  var prompt = 'You are a design system documentation expert. Write the "' + fieldLabel + '" documentation for a group of ' + groupType + ' tokens with the prefix "' + prefix + '" in a Figma design system.' +
+    (existingContext ? '\n\nExisting documentation for context:' + existingContext : '') +
+    '\n\nKeep it concise, practical, and under ' + limit + ' characters. Return only the documentation text, no labels or explanation.';
+
+  try {
+    var result = await callAi(provider || 'anthropic', apiKey, prompt, null);
+    var truncated = result ? result.slice(0, limit) : '';
+    figma.ui.postMessage({ type: 'FOUNDATIONS_AI_RESULT', groupKey: groupKey, fieldKey: fieldKey, value: truncated });
+  } catch (err) {
+    figma.ui.postMessage({ type: 'FOUNDATIONS_AI_ERROR', groupKey: groupKey, fieldKey: fieldKey, code: (err && err.code) || 'error', message: (err && err.message) || 'Suggestion failed.' });
+  }
 }
 
 async function handleResetAll() {
