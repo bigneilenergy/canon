@@ -2280,6 +2280,16 @@ window.onmessage = (event) => {
   if (!msg) return;
   switch (msg.type) {
     case 'INIT_DATA':           handleInitData(msg.payload);          break;
+    case 'SCAN_DATA':
+      if (msg.payload) {
+        state.scanData = msg.payload;
+        renderLibraryResults();
+      } else {
+        state.scanData = null;
+        $('lib-first-use').style.display = state.scanData ? 'none' : 'flex';
+        $('lib-results').style.display = 'none';
+      }
+      break;
     case 'SELECTION_DATA':      handleSelectionData(msg.payload);     break;
     case 'SELECTION_EMPTY':     handleSelectionEmpty();               break;
     case 'SELECTION_MULTIPLE':  handleSelectionMultiple(msg.count);   break;
@@ -2494,6 +2504,7 @@ function handleInitData(payload) {
   }
 
   send('GET_SELECTION');
+  send('GET_SCAN_DATA', {});
 }
 
 // ── SELECTION handlers ────────────────────────────────────────────────────────

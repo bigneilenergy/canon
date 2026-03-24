@@ -362,6 +362,11 @@ figma.ui.onmessage = async (msg) => {
     case 'GET_FOUNDATIONS':        await handleGetFoundations();                break;
     case 'SAVE_FOUNDATIONS':       await handleSaveFoundations(msg);            break;
     case 'FOUNDATIONS_AI_SUGGEST': await handleFoundationsAiSuggest(msg);       break;
+    case 'GET_SCAN_DATA': {
+      var sd = readScanCache();
+      figma.ui.postMessage({ type: 'SCAN_DATA', payload: sd });
+      break;
+    }
     default:
       console.warn('[canon] Unknown message type:', msg.type);
   }
@@ -388,7 +393,6 @@ async function handleInit() {
 
   const settings = readSettings();
   const hasKey = !!(apiKey && apiKey.length > 0);
-  const scanData = readScanCache();
 
   const partialState = scanState === 'partial'
     ? { completed: scanCompletedCount || 0, total: scanTotalCount || 0, lastIndex: scanLastIndex != null ? scanLastIndex : -1 }
@@ -411,7 +415,7 @@ async function handleInit() {
       provider: provider || null,
       hasKey,
       isViewer: seatType === 'viewer',
-      scanData,
+      scanData: null,       // Sent separately via SCAN_DATA after the yield
       partialState,
       pendingRenames: [],   // Arrives via SYNC_COMPLETE after background work completes
       hasBadge,
@@ -433,8 +437,11 @@ async function handleInit() {
   const hasDocumented = readHasDocumented();
 
   if (hasDocumented) {
-    await removePreviewBadges();
-    await cleanupDuplicateBadges();
+    const hasBadgeNode = !!(settings.badge && settings.badge.nodeId);
+    if (hasBadgeNode) {
+      await removePreviewBadges();
+      await cleanupDuplicateBadges();
+    }
     const { pendingRenames } = await syncSettings(settings);
     figma.ui.postMessage({ type: 'SYNC_COMPLETE', pendingRenames, synced: true, fromInit: true });
     await syncPageBadges(settings);
@@ -4206,7 +4213,9 @@ function hexToRgb(hex) {
 
 // ── Plugin close: clean up preview badges ────────────────────────────────────
 figma.on('close', async () => {
-  if (readHasDocumented()) {
+  const closeSettings = readSettings();
+  const hasBadgeNode = !!(closeSettings.badge && closeSettings.badge.nodeId);
+  if (readHasDocumented() && hasBadgeNode) {
     await removePreviewBadges();
   }
 });
