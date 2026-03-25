@@ -358,6 +358,7 @@ figma.ui.onmessage = async (msg) => {
     case 'BATCH_SUGGEST':          await handleBatchSuggest(msg);              break;
     case 'SYNC_BADGES':            await handleSyncBadges();                   break;
     case 'APPLY_RENAMES':          await handleApplyRenames(msg);              break;
+    case 'SELECT_UNDOCUMENTED':    await handleSelectUndocumented(msg);        break;
     case 'SAVE_METRICS_COLLAPSED': figma.clientStorage.setAsync('canonMetricsCollapsed', msg.value === true); break;
     case 'GET_FOUNDATIONS':        await handleGetFoundations();                break;
     case 'SAVE_FOUNDATIONS':       await handleSaveFoundations(msg);            break;
@@ -3122,6 +3123,25 @@ async function handleApplyRenames(msg) {
 
   if (applied > 0) figma.commitUndo();
   figma.ui.postMessage({ type: 'RENAMES_APPLIED', count: applied });
+}
+
+async function handleSelectUndocumented(msg) {
+  var ids = msg.ids || [];
+  if (ids.length === 0) return;
+  var nodes = [];
+  for (var i = 0; i < ids.length; i++) {
+    try {
+      var node = await figma.getNodeByIdAsync(ids[i]);
+      if (node && findPageForNode(node) === figma.currentPage) {
+        nodes.push(node);
+      }
+    } catch (e) {}
+  }
+  if (nodes.length > 0) {
+    figma.currentPage.selection = nodes;
+    figma.viewport.scrollAndZoomIntoView(nodes);
+  }
+  figma.ui.postMessage({ type: 'UNDOCUMENTED_SELECTED', count: nodes.length });
 }
 
 // ── Badge sync helpers ────────────────────────────────────────────────────────

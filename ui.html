@@ -1829,7 +1829,7 @@ html, body {
           </div>
           <!-- Batch actions -->
           <div id="lib-batch" style="display:none">
-            <button class="btn btn-secondary btn-sm" id="select-undoc-btn">Select all undocumented</button>
+            <button class="btn btn-secondary btn-sm" id="select-undoc-btn">Select undocumented on this page</button>
             <button class="btn btn-accent-ghost btn-sm" id="suggest-undoc-btn">◆ Suggest all undocumented</button>
           </div>
           <!-- Component lists injected here -->
@@ -2312,6 +2312,9 @@ window.onmessage = (event) => {
     case 'SCAN_PROGRESS':       handleScanProgress(msg.found, msg.total); break;
     case 'SCAN_COMPLETE':       handleScanComplete(msg.payload);      break;
     case 'SCAN_CANCELLED':      handleScanCancelled();                break;
+    case 'UNDOCUMENTED_SELECTED':
+      if (msg.count === 0) showToast('No undocumented components on this page', 'ok');
+      break;
     case 'AI_RESULT':           handleAiResult(msg.field, msg.value); break;
     case 'AI_NAME_RESULT':      handleAiNameResult(msg.suggestedName); break;
     case 'AI_ERROR':            handleAiError(msg.code, msg.message); break;
@@ -3614,8 +3617,12 @@ function bindEvents() {
     renderLibraryResults();
   });
   $('select-undoc-btn').addEventListener('click', () => {
-    // Future: tell code.js to select undocumented components on canvas
-    send('GET_SELECTION');
+    if (!state.scanData) return;
+    var undocIds = (state.scanData.items || [])
+      .filter(function(i) { return !i.doc && i.s !== 'deprecated'; })
+      .map(function(i) { return i.id; });
+    if (undocIds.length === 0) return;
+    send('SELECT_UNDOCUMENTED', { ids: undocIds });
   });
   $('suggest-undoc-btn').addEventListener('click', () => {
     if (!state.scanData) return;
