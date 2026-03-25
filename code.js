@@ -344,6 +344,7 @@ figma.ui.onmessage = async (msg) => {
     case 'SET_STATUS':             await handleSetStatus(msg);                  break;
     case 'MARK_CURRENT':           await handleMarkCurrent();                   break;
     case 'JUMP_TO_COMPONENT':      await handleJumpToComponent(msg);            break;
+    case 'JUMP_TO_ANNOTATION':     await handleJumpToAnnotation(msg);           break;
     case 'REMOVE_ANNOTATION':      await handleRemoveAnnotation(msg);           break;
     case 'EXPORT':                 await handleExport(msg);                     break;
     case 'SAVE_SETTINGS':          await handleSaveSettings(msg);               break;
@@ -670,6 +671,7 @@ async function handleGetSelection() {
     daysSince,
     nodeId: master.id,
     tokExtracted,  // auto-detected token names — used as initial suggestion when tok is empty
+    fid: data.fid || null,
   };
 
   figma.ui.postMessage({ type: 'SELECTION_DATA', payload, currentPageId: figma.currentPage.id });
@@ -3622,6 +3624,21 @@ async function handleJumpToComponent(msg) {
   const page = findPageForNode(node);
   if (page) {
     try { await figma.setCurrentPageAsync(page); } catch (e) { /* ignore */ }
+  }
+  figma.currentPage.selection = [node];
+  figma.viewport.scrollAndZoomIntoView([node]);
+}
+
+async function handleJumpToAnnotation(msg) {
+  var node = null;
+  try { node = await figma.getNodeByIdAsync(msg.fid); } catch (e) {}
+  if (!node) {
+    figma.ui.postMessage({ type: 'ANNOTATION_NOT_FOUND' });
+    return;
+  }
+  const page = findPageForNode(node);
+  if (page) {
+    try { await figma.setCurrentPageAsync(page); } catch (e) {}
   }
   figma.currentPage.selection = [node];
   figma.viewport.scrollAndZoomIntoView([node]);

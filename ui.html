@@ -223,6 +223,22 @@ html, body {
   padding: 12px 14px;
   border-bottom: 1px solid var(--border);
 }
+.goto-annotation-btn {
+  position: absolute;
+  top: 10px;
+  right: 14px;
+  background: none;
+  border: none;
+  color: var(--text-sub);
+  cursor: pointer;
+  padding: 4px;
+  border-radius: var(--radius);
+  z-index: 11;
+}
+.goto-annotation-btn:hover {
+  color: var(--text);
+  background: var(--surface);
+}
 .comp-csn-name {
   font-size: 12px;
   font-weight: 600;
@@ -1707,6 +1723,7 @@ html, body {
           </div>
           <!-- Component name section -->
           <div id="comp-header">
+            <button class="goto-annotation-btn" id="goto-annotation-btn" title="Go to annotation" style="display:none"></button>
             <!-- Variant layout: component set name + variant properties -->
             <div id="comp-header-variant" style="display:none;">
               <div id="comp-csn-name" class="comp-csn-name"></div>
@@ -2189,6 +2206,7 @@ const state = {
   isBatchRunning: false,
   batchFromAnnotate: false,
   batchPlacing: false,
+  currentFid: null,
   _pendingSuggestIds: null,
   pendingRenames: [],
   scanStartTime: 0,
@@ -2399,6 +2417,11 @@ window.onmessage = (event) => {
     case 'BATCH_CANCELLED':     handleBatchCancelled(msg);            break;
     case 'PARTIAL_STALE':       handlePartialStale();                 break;
     case 'FRAME_PLACED':        handleFramePlaced(msg.frameId);       break;
+    case 'ANNOTATION_NOT_FOUND':
+      showToast('Annotation frame not found — it may have been deleted', 'warn');
+      state.currentFid = null;
+      $('goto-annotation-btn').style.display = 'none';
+      break;
     case 'PLACE_ERROR':         showToast(msg.error || 'Failed to place frame.', 'error'); break;
     case 'SAVE_CONFIRMED':      /* no-op */                           break;
     case 'STATUS_SAVED':        /* no-op */                           break;
@@ -2589,12 +2612,16 @@ function handleInitData(payload) {
 
 // ── SELECTION handlers ────────────────────────────────────────────────────────
 function handleSelectionEmpty() {
+  state.currentFid = null;
+  $('goto-annotation-btn').style.display = 'none';
   showMultiBatchOverlay(false);
   showAnnotateState('empty');
   setAnnotateFooterEnabled(false);
 }
 
 function handleSelectionMultiple(count, ids) {
+  state.currentFid = null;
+  $('goto-annotation-btn').style.display = 'none';
   state.multiNodeIds = ids || [];
   state.multiSelectedCount = count;
   showMultiBatchOverlay(false);
@@ -2643,6 +2670,8 @@ function handleSelectionData(payload) {
     const allowExternal = !!(state.settings && state.settings.allowExternalAnnotation);
     if (!allowExternal) {
       // Opt-in off — fully blocked state, no annotation UI shown
+      state.currentFid = null;
+      $('goto-annotation-btn').style.display = 'none';
       showAnnotateState('external');
       setAnnotateFooterEnabled(false);
       return;
@@ -2720,6 +2749,9 @@ function handleSelectionData(payload) {
   if (payload.replacedBy) $('replaced-by-input').value = payload.replacedBy;
 
   setAnnotateFooterEnabled(!state.isViewer);
+
+  state.currentFid = payload.fid || null;
+  $('goto-annotation-btn').style.display = state.currentFid ? '' : 'none';
 }
 
 // ── Show annotate state ───────────────────────────────────────────────────────
@@ -3446,6 +3478,8 @@ function clearPartialState() {
 }
 
 function handleFramePlaced(frameId) {
+  state.currentFid = frameId;
+  $('goto-annotation-btn').style.display = '';
   showToast('Annotation placed on canvas', 'ok');
 }
 
@@ -3650,6 +3684,12 @@ function bindEvents() {
     }).forEach(f => startFieldSuggest(f.key));
   });
   $('place-frame-btn').addEventListener('click', () => send('PLACE_FRAME'));
+  $('goto-annotation-btn').innerHTML = ICONS.arrowUpRight;
+  $('goto-annotation-btn').addEventListener('click', function() {
+    if (state.currentFid) {
+      send('JUMP_TO_ANNOTATION', { fid: state.currentFid });
+    }
+  });
 
   // Rename banner
   $('rename-apply-btn').addEventListener('click', () => {
