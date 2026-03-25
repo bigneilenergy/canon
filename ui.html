@@ -170,6 +170,7 @@ html, body {
 .state-empty-icon { font-size: 24px; opacity: 0.5; margin-bottom: 4px; }
 .state-empty-title { font-size: 12px; font-weight: 500; color: var(--text); }
 .state-empty-body { font-size: 11px; color: var(--text-sub); line-height: 1.6; }
+.state-empty > button { flex-grow: 0; height: auto; }
 
 /* ── Viewer banner ──────────────────────────────────────────────────────────── */
 #viewer-banner {
@@ -1633,6 +1634,7 @@ html, body {
           <div class="state-empty-icon">◆</div>
           <div class="state-empty-title">Select a component to begin</div>
           <div class="state-empty-body">Click any master component or instance on the canvas.</div>
+          <button class="btn btn-secondary btn-sm" id="empty-select-undoc-btn" style="display:none;margin-top:12px;">Select undocumented on this page</button>
         </div>
 
         <!-- Component set disambiguation -->
@@ -2286,31 +2288,37 @@ window.onmessage = (event) => {
         state.scanData = msg.payload;
         renderLibraryResults();
         updateSelectUndocBtn();
+        updateEmptySelectBtn();
       } else {
         state.scanData = null;
         $('lib-first-use').style.display = state.scanData ? 'none' : 'flex';
         $('lib-results').style.display = 'none';
         updateSelectUndocBtn();
+        updateEmptySelectBtn();
       }
       break;
     case 'SELECTION_DATA':
       if (msg.currentPageId) state.currentPageId = msg.currentPageId;
       updateSelectUndocBtn();
+      updateEmptySelectBtn();
       handleSelectionData(msg.payload);
       break;
     case 'SELECTION_EMPTY':
       if (msg.currentPageId) state.currentPageId = msg.currentPageId;
       updateSelectUndocBtn();
+      updateEmptySelectBtn();
       handleSelectionEmpty();
       break;
     case 'SELECTION_MULTIPLE':
       if (msg.currentPageId) state.currentPageId = msg.currentPageId;
       updateSelectUndocBtn();
+      updateEmptySelectBtn();
       handleSelectionMultiple(msg.count);
       break;
     case 'SELECTION_COMPONENT_SET':
       if (msg.currentPageId) state.currentPageId = msg.currentPageId;
       updateSelectUndocBtn();
+      updateEmptySelectBtn();
       handleCompSet(msg.variants, msg.setName);
       break;
     case 'SCAN_COLLECTING':
@@ -2335,6 +2343,7 @@ window.onmessage = (event) => {
     case 'PAGE_CHANGED':
       state.currentPageId = msg.currentPageId;
       updateSelectUndocBtn();
+      updateEmptySelectBtn();
       break;
     case 'AI_RESULT':           handleAiResult(msg.field, msg.value); break;
     case 'AI_NAME_RESULT':      handleAiNameResult(msg.suggestedName); break;
@@ -3057,6 +3066,19 @@ function updateSelectUndocBtn() {
   btn.disabled = !hasUndocOnPage;
 }
 
+function updateEmptySelectBtn() {
+  var btn = $('empty-select-undoc-btn');
+  if (!btn) return;
+  if (!state.scanData || !state.currentPageId) {
+    btn.style.display = 'none';
+    return;
+  }
+  var hasUndocOnPage = (state.scanData.items || []).some(function(i) {
+    return !i.doc && i.s !== 'deprecated' && i.pg === state.currentPageId;
+  });
+  btn.style.display = hasUndocOnPage ? '' : 'none';
+}
+
 function renderLibraryResults() {
   if (!state.scanData) return;
   const data = state.scanData;
@@ -3098,6 +3120,7 @@ function renderLibraryResults() {
     $('lib-batch').style.display = 'none';
   }
   updateSelectUndocBtn();
+  updateEmptySelectBtn();
 
   // Render lists
   const container = $('lib-component-lists');
@@ -3657,6 +3680,14 @@ function bindEvents() {
     renderLibraryResults();
   });
   $('select-undoc-btn').addEventListener('click', () => {
+    if (!state.scanData) return;
+    var undocIds = (state.scanData.items || [])
+      .filter(function(i) { return !i.doc && i.s !== 'deprecated'; })
+      .map(function(i) { return i.id; });
+    if (undocIds.length === 0) return;
+    send('SELECT_UNDOCUMENTED', { ids: undocIds });
+  });
+  $('empty-select-undoc-btn').addEventListener('click', function() {
     if (!state.scanData) return;
     var undocIds = (state.scanData.items || [])
       .filter(function(i) { return !i.doc && i.s !== 'deprecated'; })
