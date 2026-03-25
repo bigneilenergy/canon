@@ -2121,6 +2121,7 @@ const state = {
   currentComponent: null,   // SELECTION_DATA payload
   currentStatus: 'draft',
   scanData: null,
+  currentPageId: '',
   isScanRunning: false,
 
   badgePosition: 'bot-right',
@@ -2284,16 +2285,34 @@ window.onmessage = (event) => {
       if (msg.payload) {
         state.scanData = msg.payload;
         renderLibraryResults();
+        updateSelectUndocBtn();
       } else {
         state.scanData = null;
         $('lib-first-use').style.display = state.scanData ? 'none' : 'flex';
         $('lib-results').style.display = 'none';
+        updateSelectUndocBtn();
       }
       break;
-    case 'SELECTION_DATA':      handleSelectionData(msg.payload);     break;
-    case 'SELECTION_EMPTY':     handleSelectionEmpty();               break;
-    case 'SELECTION_MULTIPLE':  handleSelectionMultiple(msg.count);   break;
-    case 'SELECTION_COMPONENT_SET': handleCompSet(msg.variants, msg.setName); break;
+    case 'SELECTION_DATA':
+      if (msg.currentPageId) state.currentPageId = msg.currentPageId;
+      updateSelectUndocBtn();
+      handleSelectionData(msg.payload);
+      break;
+    case 'SELECTION_EMPTY':
+      if (msg.currentPageId) state.currentPageId = msg.currentPageId;
+      updateSelectUndocBtn();
+      handleSelectionEmpty();
+      break;
+    case 'SELECTION_MULTIPLE':
+      if (msg.currentPageId) state.currentPageId = msg.currentPageId;
+      updateSelectUndocBtn();
+      handleSelectionMultiple(msg.count);
+      break;
+    case 'SELECTION_COMPONENT_SET':
+      if (msg.currentPageId) state.currentPageId = msg.currentPageId;
+      updateSelectUndocBtn();
+      handleCompSet(msg.variants, msg.setName);
+      break;
     case 'SCAN_COLLECTING':
       if (state.scanCompleteTimer) { clearTimeout(state.scanCompleteTimer); state.scanCompleteTimer = null; }
       $('lib-first-use').style.display = 'none';
@@ -2312,8 +2331,10 @@ window.onmessage = (event) => {
     case 'SCAN_PROGRESS':       handleScanProgress(msg.found, msg.total); break;
     case 'SCAN_COMPLETE':       handleScanComplete(msg.payload);      break;
     case 'SCAN_CANCELLED':      handleScanCancelled();                break;
-    case 'UNDOCUMENTED_SELECTED':
-      if (msg.count === 0) showToast('No undocumented components on this page', 'ok');
+    case 'UNDOCUMENTED_SELECTED': break;
+    case 'PAGE_CHANGED':
+      state.currentPageId = msg.currentPageId;
+      updateSelectUndocBtn();
       break;
     case 'AI_RESULT':           handleAiResult(msg.field, msg.value); break;
     case 'AI_NAME_RESULT':      handleAiNameResult(msg.suggestedName); break;
@@ -2441,6 +2462,7 @@ function handleInitData(payload) {
   state.provider = payload.provider;
   state.hasKey = payload.hasKey;
   state.isViewer = payload.isViewer || false;
+  state.currentPageId = payload.currentPageId || '';
   state.systems = (state.settings.sys || []);
   state.metricsCollapsed = payload.metricsCollapsed === true;
 
@@ -3018,6 +3040,23 @@ function updateMetrics(documented, total) {
   });
 }
 
+function updateSelectUndocBtn() {
+  var btn = $('select-undoc-btn');
+  if (!btn) return;
+  if (!state.scanData) {
+    btn.disabled = true;
+    return;
+  }
+  if (!state.currentPageId) {
+    btn.disabled = false;
+    return;
+  }
+  var hasUndocOnPage = (state.scanData.items || []).some(function(i) {
+    return !i.doc && i.s !== 'deprecated' && i.pg === state.currentPageId;
+  });
+  btn.disabled = !hasUndocOnPage;
+}
+
 function renderLibraryResults() {
   if (!state.scanData) return;
   const data = state.scanData;
@@ -3058,6 +3097,7 @@ function renderLibraryResults() {
   } else {
     $('lib-batch').style.display = 'none';
   }
+  updateSelectUndocBtn();
 
   // Render lists
   const container = $('lib-component-lists');

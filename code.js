@@ -378,6 +378,10 @@ figma.on('selectionchange', async () => {
   await handleGetSelection();
 });
 
+figma.on('currentpagechange', function() {
+  figma.ui.postMessage({ type: 'PAGE_CHANGED', currentPageId: figma.currentPage.id });
+});
+
 // ── PHASE 4: Init + onboarding logic ─────────────────────────────────────────
 
 async function handleInit() {
@@ -416,6 +420,7 @@ async function handleInit() {
       provider: provider || null,
       hasKey,
       isViewer: seatType === 'viewer',
+      currentPageId: figma.currentPage.id,
       scanData: null,       // Sent separately via SCAN_DATA after the yield
       partialState,
       pendingRenames: [],   // Arrives via SYNC_COMPLETE after background work completes
@@ -542,12 +547,12 @@ async function handleGetSelection() {
   const sel = (rawSel || []).filter(n => !isCanonOwnedNode(n));
 
   if (sel.length === 0) {
-    figma.ui.postMessage({ type: 'SELECTION_EMPTY' });
+    figma.ui.postMessage({ type: 'SELECTION_EMPTY', currentPageId: figma.currentPage.id });
     return;
   }
 
   if (sel.length > 1) {
-    figma.ui.postMessage({ type: 'SELECTION_MULTIPLE', count: sel.length });
+    figma.ui.postMessage({ type: 'SELECTION_MULTIPLE', count: sel.length, currentPageId: figma.currentPage.id });
     return;
   }
 
@@ -562,6 +567,7 @@ async function handleGetSelection() {
       type: 'SELECTION_COMPONENT_SET',
       setName: node.name,
       variants,
+      currentPageId: figma.currentPage.id,
     });
     return;
   }
@@ -575,7 +581,7 @@ async function handleGetSelection() {
   }
 
   if (!master) {
-    figma.ui.postMessage({ type: 'SELECTION_EMPTY' });
+    figma.ui.postMessage({ type: 'SELECTION_EMPTY', currentPageId: figma.currentPage.id });
     return;
   }
 
@@ -659,7 +665,7 @@ async function handleGetSelection() {
     tokExtracted,  // auto-detected token names — used as initial suggestion when tok is empty
   };
 
-  figma.ui.postMessage({ type: 'SELECTION_DATA', payload });
+  figma.ui.postMessage({ type: 'SELECTION_DATA', payload, currentPageId: figma.currentPage.id });
 
   if (staleDetected) {
     figma.ui.postMessage({ type: 'STALE_DETECTED', daysSince });
