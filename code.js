@@ -552,7 +552,13 @@ async function handleGetSelection() {
   }
 
   if (sel.length > 1) {
-    figma.ui.postMessage({ type: 'SELECTION_MULTIPLE', count: sel.length, currentPageId: figma.currentPage.id });
+    const multiIds = [];
+    for (let mi = 0; mi < sel.length; mi++) {
+      const mn = sel[mi];
+      const mm = mn.type === 'COMPONENT' ? mn : (mn.type === 'INSTANCE' ? mn.mainComponent : null);
+      if (mm) multiIds.push(mm.id);
+    }
+    figma.ui.postMessage({ type: 'SELECTION_MULTIPLE', count: sel.length, ids: multiIds, currentPageId: figma.currentPage.id });
     return;
   }
 
@@ -4129,8 +4135,12 @@ async function handleBatchSuggest(msg) {
 
   figma.ui.postMessage({ type: 'BATCH_COMPLETE' });
 
-  // Trigger 3: batch/resume-batch complete → redraw file-level badge with updated coverage.
-  await redrawBadgeInPlace();
+  // Only redraw badge if one exists — skips expensive traversal on large files
+  const batchSettings = readSettings();
+  const hasBatchBadge = !!(batchSettings.badge && batchSettings.badge.nodeId);
+  if (hasBatchBadge) {
+    await redrawBadgeInPlace();
+  }
 
   if (failed > 0) {
     figma.ui.postMessage({

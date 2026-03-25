@@ -1670,25 +1670,25 @@ html, body {
             <div class="multi-action-title">Annotate individually</div>
             <div class="multi-action-desc">Steps through each component one at a time.</div>
           </div>
-          <div id="multi-batch-overlay" style="display:none;flex-direction:column;align-items:center;justify-content:center;gap:12px;padding:24px 0;">
-            <div style="position:relative;width:64px;height:64px;">
-              <svg width="64" height="64" viewBox="0 0 64 64" style="position:absolute;top:0;left:0;">
-                <circle cx="32" cy="32" r="26" fill="none" stroke="rgba(255,255,255,0.08)" stroke-width="3"/>
-                <circle id="multi-batch-ring" cx="32" cy="32" r="26" fill="none"
+          <div id="multi-batch-progress" style="display:none;flex-direction:column;align-items:center;justify-content:center;gap:12px;padding:32px 0;">
+            <div style="position:relative;width:96px;height:96px;">
+              <svg width="96" height="96" viewBox="0 0 96 96" style="position:absolute;top:0;left:0;">
+                <circle cx="48" cy="48" r="40" fill="none" stroke="rgba(255,255,255,0.08)" stroke-width="3"/>
+                <circle id="multi-batch-ring" cx="48" cy="48" r="40" fill="none"
                   stroke="var(--accent)" stroke-width="3"
                   stroke-linecap="round"
-                  stroke-dasharray="163.4"
-                  stroke-dashoffset="163.4"
-                  transform="rotate(-90 32 32)"
+                  stroke-dasharray="251.3"
+                  stroke-dashoffset="251.3"
+                  transform="rotate(-90 48 48)"
                   style="transition: stroke-dashoffset 0.4s ease;"/>
               </svg>
               <div style="position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;">
-                <span id="multi-batch-pct" style="font-size:18px;font-weight:700;color:rgba(255,255,255,0.9);line-height:1;">0</span>
-                <span style="font-size:9px;color:rgba(255,255,255,0.4);">%</span>
+                <span id="multi-batch-pct" style="font-size:28px;font-weight:700;color:rgba(255,255,255,0.9);line-height:1;">0</span>
+                <span style="font-size:11px;color:rgba(255,255,255,0.4);">%</span>
               </div>
             </div>
             <span id="multi-batch-status" style="font-size:11px;color:rgba(255,255,255,0.4);text-align:center;">Generating suggestions...</span>
-            <button class="gen-cancel-btn" id="multi-batch-cancel-btn">Cancel</button>
+            <button class="gen-cancel-btn" id="multi-batch-cancel">Cancel</button>
           </div>
         </div>
 
@@ -2184,6 +2184,7 @@ const state = {
   systems: [],
   partialState: null,        // { completed, total, lastIndex } when a batch was cancelled
   isBatchRunning: false,
+  batchFromAnnotate: false,
   _pendingSuggestIds: null,
   pendingRenames: [],
   scanStartTime: 0,
@@ -2354,7 +2355,7 @@ window.onmessage = (event) => {
       if (msg.currentPageId) state.currentPageId = msg.currentPageId;
       updateSelectUndocBtn();
       updateEmptySelectBtn();
-      handleSelectionMultiple(msg.count);
+      handleSelectionMultiple(msg.count, msg.ids || []);
       break;
     case 'SELECTION_COMPONENT_SET':
       if (msg.currentPageId) state.currentPageId = msg.currentPageId;
@@ -2589,8 +2590,8 @@ function handleSelectionEmpty() {
   setAnnotateFooterEnabled(false);
 }
 
-function handleSelectionMultiple(count) {
-  state.multiNodeIds = [];
+function handleSelectionMultiple(count, ids) {
+  state.multiNodeIds = ids || [];
   state.multiSelectedCount = count;
   showMultiBatchOverlay(false);
   showAnnotateState('multi');
@@ -2719,7 +2720,7 @@ function handleSelectionData(payload) {
 
 // ── Show annotate state ───────────────────────────────────────────────────────
 function showMultiBatchOverlay(show) {
-  var overlay = $('multi-batch-overlay');
+  var overlay = $('multi-batch-progress');
   var suggestBtn = $('multi-suggest-btn');
   var stepBtn = $('multi-step-btn');
   if (!overlay) return;
@@ -2729,6 +2730,7 @@ function showMultiBatchOverlay(show) {
 }
 
 function showAnnotateState(which) {
+  state.batchFromAnnotate = false;
   $('multi-suggest-modal').style.display = 'none';
   $('empty-state').style.display    = which === 'empty'    ? '' : 'none';
   $('compset-state').style.display  = which === 'compset'  ? '' : 'none';
@@ -3331,26 +3333,37 @@ function groupItems(items) {
 }
 
 function handleBatchProgress(current, total) {
-  state.isBatchRunning = true;
-  $('scan-status-text').textContent = 'Generating suggestions... ' + current + ' of ' + total;
-  $('lib-scanning').style.display = 'flex';
-  $('lib-results').style.display = 'none';
-  // Show inline cancel for batch; hide header cancel (which is for scan phase)
-  $('gen-cancel-btn').style.display = '';
-  $('lib-cancel-btn').style.display = 'none';
-  $('lib-rescan-btn').style.display = 'none';
   var pct = total > 0 ? Math.round((current / total) * 100) : 0;
-  var ring = $('multi-batch-ring');
-  if (ring) {
-    ring.style.strokeDashoffset = 163.4 - (163.4 * pct / 100);
+  if (state.batchFromAnnotate) {
+    var dashOffset = 251.3 - (251.3 * pct / 100);
+    $('multi-batch-progress').style.display = 'flex';
+    $('multi-suggest-btn').style.display = 'none';
+    $('multi-step-btn').style.display = 'none';
+    $('multi-batch-pct').textContent = pct;
+    $('multi-batch-ring').style.strokeDashoffset = dashOffset;
+    $('multi-batch-status').textContent = 'Generating suggestions... ' + current + ' of ' + total;
+  } else {
+    state.isBatchRunning = true;
+    $('scan-status-text').textContent = 'Generating suggestions... ' + current + ' of ' + total;
+    $('lib-scanning').style.display = 'flex';
+    $('lib-results').style.display = 'none';
+    // Show inline cancel for batch; hide header cancel (which is for scan phase)
+    $('gen-cancel-btn').style.display = '';
+    $('lib-cancel-btn').style.display = 'none';
+    $('lib-rescan-btn').style.display = 'none';
   }
-  var pctEl = $('multi-batch-pct');
-  if (pctEl) pctEl.textContent = pct;
-  var statusEl = $('multi-batch-status');
-  if (statusEl) statusEl.textContent = 'Generating suggestions... ' + current + ' of ' + total;
 }
 
 function handleBatchComplete() {
+  if (state.batchFromAnnotate) {
+    state.batchFromAnnotate = false;
+    $('multi-batch-progress').style.display = 'none';
+    $('multi-suggest-btn').style.display = '';
+    $('multi-step-btn').style.display = '';
+    $('multi-batch-ring').style.strokeDashoffset = '251.3';
+    showToast('Suggestions generated.', 'ok');
+    return;
+  }
   state.isBatchRunning = false;
   showMultiBatchOverlay(false);
   $('lib-scanning').style.display = 'none';
@@ -3362,6 +3375,14 @@ function handleBatchComplete() {
 }
 
 function handleBatchCancelled(msg) {
+  if (state.batchFromAnnotate) {
+    state.batchFromAnnotate = false;
+    $('multi-batch-progress').style.display = 'none';
+    $('multi-suggest-btn').style.display = '';
+    $('multi-step-btn').style.display = '';
+    $('multi-batch-ring').style.strokeDashoffset = '251.3';
+    return;
+  }
   state.isBatchRunning = false;
   showMultiBatchOverlay(false);
   $('lib-scanning').style.display = 'none';
@@ -3808,10 +3829,13 @@ function bindEvents() {
       $('multi-suggest-count').textContent = count;
       $('multi-suggest-modal').style.display = 'flex';
     } else {
-      send('AI_SUGGEST_ALL');
-      showMultiBatchOverlay(true);
+      state.batchFromAnnotate = true;
+      send('BATCH_SUGGEST', { nodeIds: state.multiNodeIds });
+      $('multi-batch-progress').style.display = 'flex';
+      $('multi-suggest-btn').style.display = 'none';
+      $('multi-step-btn').style.display = 'none';
       $('multi-batch-pct').textContent = '0';
-      $('multi-batch-ring').style.strokeDashoffset = '163.4';
+      $('multi-batch-ring').style.strokeDashoffset = '251.3';
       $('multi-batch-status').textContent = 'Generating suggestions...';
     }
   });
@@ -3820,13 +3844,20 @@ function bindEvents() {
   });
   $('multi-suggest-go').addEventListener('click', function() {
     $('multi-suggest-modal').style.display = 'none';
-    send('AI_SUGGEST_ALL');
-    showMultiBatchOverlay(true);
-    $('multi-batch-pct').textContent = '0';
-    $('multi-batch-ring').style.strokeDashoffset = '163.4';
-    $('multi-batch-status').textContent = 'Generating suggestions...';
+    if (state.multiNodeIds && state.multiNodeIds.length > 0) {
+      state.batchFromAnnotate = true;
+      send('BATCH_SUGGEST', { nodeIds: state.multiNodeIds });
+      $('multi-batch-progress').style.display = 'flex';
+      $('multi-suggest-btn').style.display = 'none';
+      $('multi-step-btn').style.display = 'none';
+      $('multi-batch-pct').textContent = '0';
+      $('multi-batch-ring').style.strokeDashoffset = '251.3';
+      $('multi-batch-status').textContent = 'Generating suggestions...';
+    } else {
+      send('AI_SUGGEST_ALL');
+    }
   });
-  $('multi-batch-cancel-btn').addEventListener('click', function() {
+  $('multi-batch-cancel').addEventListener('click', function() {
     send('CANCEL_BATCH', {});
   });
   $('multi-step-btn').addEventListener('click', () => {
