@@ -1899,9 +1899,12 @@ html, body {
     <div class="suggest-confirm-inner">
       <div class="suggest-confirm-title">Suggest all selected</div>
       <div class="suggest-confirm-msg">You have <strong id="multi-suggest-count">0</strong> components selected. AI suggestions will only be generated for undocumented fields. This may take a while.</div>
-      <div class="suggest-confirm-actions">
-        <button class="btn btn-primary" id="multi-suggest-cancel">Cancel</button>
-        <button class="btn btn-secondary" id="multi-suggest-go">Continue</button>
+      <div class="suggest-confirm-actions" style="flex-direction:column;gap:6px;">
+        <div style="display:flex;gap:8px;">
+          <button class="btn btn-primary" id="multi-suggest-cancel" style="flex:1">Cancel</button>
+          <button class="btn btn-secondary" id="multi-suggest-go" style="flex:1">Continue</button>
+        </div>
+        <button class="btn btn-accent-ghost btn-full" id="multi-suggest-go-place">◆ Continue and place on canvas</button>
       </div>
     </div>
   </div>
@@ -2185,6 +2188,7 @@ const state = {
   partialState: null,        // { completed, total, lastIndex } when a batch was cancelled
   isBatchRunning: false,
   batchFromAnnotate: false,
+  batchPlacing: false,
   _pendingSuggestIds: null,
   pendingRenames: [],
   scanStartTime: 0,
@@ -3341,7 +3345,16 @@ function handleBatchProgress(current, total) {
     $('multi-step-btn').style.display = 'none';
     $('multi-batch-pct').textContent = pct;
     $('multi-batch-ring').style.strokeDashoffset = dashOffset;
-    $('multi-batch-status').textContent = 'Generating suggestions... ' + current + ' of ' + total;
+    if (current === 0) {
+      state.batchPlacing = true;
+      $('multi-batch-status').textContent = 'Placing annotations...';
+      $('multi-batch-pct').textContent = '0';
+      $('multi-batch-ring').style.strokeDashoffset = '251.3';
+    } else {
+      $('multi-batch-status').textContent = state.batchPlacing
+        ? 'Placing annotations... ' + current + ' of ' + total
+        : 'Generating suggestions... ' + current + ' of ' + total;
+    }
   } else {
     state.isBatchRunning = true;
     $('scan-status-text').textContent = 'Generating suggestions... ' + current + ' of ' + total;
@@ -3357,6 +3370,7 @@ function handleBatchProgress(current, total) {
 function handleBatchComplete() {
   if (state.batchFromAnnotate) {
     state.batchFromAnnotate = false;
+    state.batchPlacing = false;
     $('multi-batch-progress').style.display = 'none';
     $('multi-suggest-btn').style.display = '';
     $('multi-step-btn').style.display = '';
@@ -3377,6 +3391,7 @@ function handleBatchComplete() {
 function handleBatchCancelled(msg) {
   if (state.batchFromAnnotate) {
     state.batchFromAnnotate = false;
+    state.batchPlacing = false;
     $('multi-batch-progress').style.display = 'none';
     $('multi-suggest-btn').style.display = '';
     $('multi-step-btn').style.display = '';
@@ -3855,6 +3870,19 @@ function bindEvents() {
       $('multi-batch-status').textContent = 'Generating suggestions...';
     } else {
       send('AI_SUGGEST_ALL');
+    }
+  });
+  $('multi-suggest-go-place').addEventListener('click', function() {
+    $('multi-suggest-modal').style.display = 'none';
+    if (state.multiNodeIds && state.multiNodeIds.length > 0) {
+      state.batchFromAnnotate = true;
+      send('BATCH_SUGGEST_AND_PLACE', { nodeIds: state.multiNodeIds });
+      $('multi-batch-progress').style.display = 'flex';
+      $('multi-suggest-btn').style.display = 'none';
+      $('multi-step-btn').style.display = 'none';
+      $('multi-batch-pct').textContent = '0';
+      $('multi-batch-ring').style.strokeDashoffset = '251.3';
+      $('multi-batch-status').textContent = 'Generating suggestions...';
     }
   });
   $('multi-batch-cancel').addEventListener('click', function() {

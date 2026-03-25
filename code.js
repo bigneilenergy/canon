@@ -356,6 +356,7 @@ figma.ui.onmessage = async (msg) => {
     case 'REMOVE_BADGE':           await handleRemoveBadge();                   break;
     case 'MIGRATE_ANNOTATIONS':    await handleMigrateAnnotations();            break;
     case 'BATCH_SUGGEST':          await handleBatchSuggest(msg);              break;
+    case 'BATCH_SUGGEST_AND_PLACE': await handleBatchSuggestAndPlace(msg);    break;
     case 'SYNC_BADGES':            await handleSyncBadges();                   break;
     case 'APPLY_RENAMES':          await handleApplyRenames(msg);              break;
     case 'SELECT_UNDOCUMENTED':    await handleSelectUndocumented(msg);        break;
@@ -4147,6 +4148,157 @@ async function handleBatchSuggest(msg) {
       type: 'ERROR',
       message: `Suggestions generated for ${succeeded} of ${total} components. ${failed} failed — open individually to retry.`,
     });
+  }
+}
+
+// ── Phase 16b: Batch suggest + place ──────────────────────────────────────────
+
+async function handleBatchSuggestAndPlace(msg) {
+  const componentIds = msg.nodeIds || [];
+  const total = componentIds.length;
+  if (total === 0) return;
+
+  batchCancelled = false;
+
+  const [provider, apiKey] = await Promise.all([
+    figma.clientStorage.getAsync('canonProvider'),
+    figma.clientStorage.getAsync('canonApiKey'),
+  ]);
+
+  if (!apiKey) {
+    figma.ui.postMessage({ type: 'AI_ERROR', code: 'no_key', message: 'No API key. Add one in Settings.' });
+    return;
+  }
+
+  await loadCanonFonts();
+  const batchSettings = readSettings();
+
+  var succeeded = 0;
+  var failed = 0;
+
+  // Phase 1: AI suggestions (same logic as handleBatchSuggest)
+  for (var i = 0; i < componentIds.length; i++) {
+    if (batchCancelled) break;
+
+    var node = null;
+    try { node = await figma.getNodeByIdAsync(componentIds[i]); } catch (e) {}
+    if (!node) { failed++; continue; }
+
+    figma.ui.postMessage({ type: 'BATCH_PROGRESS', current: i + 1, total: total });
+
+    try {
+      var master = node.type === 'COMPONENT' ? node : null;
+      if (!master) { failed++; continue; }
+
+      var data = readCanon(master);
+      var bSettings = readSettings();
+      var payload = await buildAiPayload(master);
+      var fields = [
+        { key: 'designRationale', label: 'Design rationale',       limit: 600 },
+        { key: 'wtu',             label: 'When to use',            limit: 300 },
+        { key: 'wntu',            label: 'When not to use',        limit: 300 },
+        { key: 'vg',              label: 'Variant decision guide', limit: 500 },
+        { key: 'sl',              label: 'Slots',                  limit: 500 },
+        { key: 'a11y',            label: 'Accessibility notes',    limit: 400 },
+        { key: 'rel',             label: 'Related components',     limit: 200 },
+        { key: 'con',             label: 'Contribution notes',     limit: 400 },
+      ];
+      if (bSettings.framework && bSettings.framework !== 'none') {
+        fields.push({ key: 'designPrinciples', label: 'Design principles applied', limit: 400 });
+      }
+      var emptyFields = fields.filter(function(f) { return !data[f.key]; });
+
+      if (emptyFields.length > 0) {
+        var prompt = buildSuggestAllPrompt(emptyFields, payload);
+        var result = await callAi(provider || 'anthropic', apiKey, prompt, payload.screenshot);
+        var parsed = parseSuggestAllResult(result, emptyFields);
+
+        var ai = new Set(data.ai || []);
+        var updates = {};
+        for (var fi = 0; fi < emptyFields.length; fi++) {
+          var f = emptyFields[fi];
+          if (!parsed[f.key]) continue;
+          updates[f.key] = truncateToLimit(parsed[f.key], f.limit);
+          ai.add(f.key);
+        }
+        updates.ai = [...ai];
+        writeCanon(master, updates);
+      }
+      succeeded++;
+    } catch (e) { failed++; }
+
+    if (i < componentIds.length - 1 && !batchCancelled) {
+      await new Promise(function(resolve) { setTimeout(resolve, 500); });
+    }
+  }
+
+  if (batchCancelled) {
+    figma.ui.postMessage({ type: 'BATCH_CANCELLED', partial: false });
+    return;
+  }
+
+  // Signal phase transition — resets ring to 0 and switches status text to "Placing annotations..."
+  figma.ui.postMessage({ type: 'BATCH_PROGRESS', current: 0, total: total });
+
+  // Phase 2: Place annotation frames
+  var placed = 0;
+  for (var pi = 0; pi < componentIds.length; pi++) {
+    if (batchCancelled) break;
+
+    var pNode = null;
+    try { pNode = await figma.getNodeByIdAsync(componentIds[pi]); } catch (e) {}
+    if (!pNode || pNode.type !== 'COMPONENT') continue;
+
+    figma.ui.postMessage({ type: 'BATCH_PROGRESS', current: pi + 1, total: total });
+
+    try {
+      var pData = readCanon(pNode);
+      var existingFrame = null;
+      if (pData.fid) {
+        try { existingFrame = await figma.getNodeByIdAsync(pData.fid); } catch (e) {}
+      }
+
+      if (existingFrame && existingFrame.type === 'FRAME') {
+        await updateAnnotationFrame(existingFrame, pNode);
+        writeFrameMeta(existingFrame, currentFrameMeta(batchSettings));
+      } else {
+        // Switch to target page BEFORE building the frame so figma.createFrame()
+        // places it on the correct page. Cross-page appendChild silently fails.
+        if (batchSettings.loc === 'page') {
+          var canonPageForBuild = figma.root.children.find(function(p) { return p.name === '_canon'; });
+          if (!canonPageForBuild || canonPageForBuild.type !== 'PAGE') {
+            canonPageForBuild = figma.createPage();
+            canonPageForBuild.name = '_canon';
+          }
+          if (figma.currentPage !== canonPageForBuild) {
+            await figma.setCurrentPageAsync(canonPageForBuild);
+          }
+        } else {
+          var targetPageForBuild = findPageForNode(pNode);
+          if (targetPageForBuild && figma.currentPage !== targetPageForBuild) {
+            await figma.setCurrentPageAsync(targetPageForBuild);
+          }
+        }
+        var frame = await buildAnnotationFrame(pNode, batchSettings);
+        await placeFrameInSection(frame, pNode, batchSettings);
+        frame.setPluginData('canon-src-key', pNode.key || '');
+        frame.setPluginData('canon-src-id', pNode.id);
+        writeCanon(pNode, { fid: frame.id, ld: Date.now(), h: generateComponentHash(pNode) });
+        writeFrameMeta(frame, currentFrameMeta(batchSettings));
+        writeHasDocumented(true);
+      }
+      placed++;
+    } catch (e) {}
+
+    await new Promise(function(resolve) { setTimeout(resolve, 0); });
+  }
+
+  figma.commitUndo();
+  figma.ui.postMessage({ type: 'BATCH_COMPLETE' });
+
+  const hasBadgeForPlace = !!(batchSettings.badge && batchSettings.badge.nodeId);
+  if (hasBadgeForPlace) {
+    await redrawBadgeInPlace();
   }
 }
 
