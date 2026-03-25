@@ -2303,7 +2303,7 @@ window.onmessage = (event) => {
       $('lib-scanning').style.display = 'flex';
       state.isScanRunning = true;
       state.scanStartTime = Date.now();
-      $('scan-status-text').textContent = 'Scanning your file — this may take a moment';
+      $('scan-status-text').textContent = 'Scanning your file — this may take a while on large files';
       $('scan-ring-pct').textContent = '0';
       $('scan-ring').style.strokeDashoffset = '251.3';
       $('lib-cancel-btn').style.display = 'inline-block';
@@ -2875,7 +2875,7 @@ function handleScanProgress(found, total) {
   $('lib-cancel-btn').style.display = 'inline-block';
   $('lib-rescan-btn').style.display = 'none';
   state.isScanRunning = true;
-  $('scan-status-text').textContent = 'Scanning your file — this may take a moment';
+  $('scan-status-text').textContent = 'Scanning your file — this may take a while on large files';
   if (total && total > 0) {
     const pct = Math.round((found / total) * 100);
     $('scan-ring-pct').textContent = pct;
@@ -3542,7 +3542,7 @@ function bindEvents() {
   // Library
   $('lib-scan-btn').addEventListener('click', () => {
     $('lib-scanning').style.display = 'flex';
-    $('scan-status-text').textContent = 'Scanning your file — this may take a moment';
+    $('scan-status-text').textContent = 'Scanning your file — this may take a while on large files';
     $('scan-ring-pct').textContent = '0';
     $('scan-ring').style.strokeDashoffset = '251.3';
     $('lib-cancel-btn').style.display = 'inline-block';
@@ -3570,7 +3570,7 @@ function bindEvents() {
       $('lib-scanning').style.display = 'flex';
       $('lib-rescan-btn').style.display = 'none';
       $('lib-cancel-btn').style.display = 'inline-block';
-      $('scan-status-text').textContent = 'Scanning your file — this may take a moment';
+      $('scan-status-text').textContent = 'Scanning your file — this may take a while on large files';
       $('scan-ring-pct').textContent = '0';
       $('scan-ring').style.strokeDashoffset = '251.3';
       state.isScanRunning = true;

@@ -2204,10 +2204,17 @@ async function performScan(force) {
     }
     items.push(item);
 
+    // Yield every iteration so cancel is processed within one component's worth of work
+    await new Promise(function(resolve) { setTimeout(resolve, 0); });
     // Emit progress every 50 components and on the last one
     if ((i + 1) % 50 === 0 || i === components.length - 1) {
       figma.ui.postMessage({ type: 'SCAN_PROGRESS', found: i + 1, total });
     }
+  }
+
+  if (scanCancelled) {
+    figma.ui.postMessage({ type: 'SCAN_CANCELLED' });
+    return;
   }
 
   // Detect orphaned annotation frames (source component no longer exists)
