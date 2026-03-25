@@ -949,6 +949,16 @@ html, body {
   justify-content: center;
   padding: 24px;
 }
+#multi-suggest-modal {
+  position: absolute;
+  inset: 0;
+  background: rgba(0,0,0,0.7);
+  z-index: 90;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+}
 .suggest-confirm-inner {
   background: var(--surface);
   border: 1px solid var(--border);
@@ -1865,6 +1875,16 @@ html, body {
       </div>
     </div>
   </div>
+  <div id="multi-suggest-modal" style="display:none">
+    <div class="suggest-confirm-inner">
+      <div class="suggest-confirm-title">Suggest all selected</div>
+      <div class="suggest-confirm-msg">You have <strong id="multi-suggest-count">0</strong> components selected. AI suggestions will only be generated for undocumented fields. This may take a while.</div>
+      <div class="suggest-confirm-actions">
+        <button class="btn btn-primary" id="multi-suggest-cancel">Cancel</button>
+        <button class="btn btn-secondary" id="multi-suggest-go">Continue</button>
+      </div>
+    </div>
+  </div>
 
   <!-- ── Settings drawer ─────────────────────────────────────────────────── -->
   <div id="settings-drawer">
@@ -2140,6 +2160,7 @@ const state = {
   fieldUserTyped: {},        // fieldKey -> bool (typed during generation)
   multiNodeIds: [],
   multiStepIdx: 0,
+  multiSelectedCount: 0,
   systems: [],
   partialState: null,        // { completed, total, lastIndex } when a batch was cancelled
   isBatchRunning: false,
@@ -2549,6 +2570,7 @@ function handleSelectionEmpty() {
 
 function handleSelectionMultiple(count) {
   state.multiNodeIds = [];
+  state.multiSelectedCount = count;
   showAnnotateState('multi');
   $('multi-count').textContent = count + ' COMPONENTS SELECTED';
   setAnnotateFooterEnabled(false);
@@ -2674,6 +2696,7 @@ function handleSelectionData(payload) {
 
 // ── Show annotate state ───────────────────────────────────────────────────────
 function showAnnotateState(which) {
+  $('multi-suggest-modal').style.display = 'none';
   $('empty-state').style.display    = which === 'empty'    ? '' : 'none';
   $('compset-state').style.display  = which === 'compset'  ? '' : 'none';
   $('multi-state').style.display    = which === 'multi'    ? '' : 'none';
@@ -3736,7 +3759,19 @@ function bindEvents() {
 
   // Multi
   $('multi-suggest-btn').addEventListener('click', () => {
-    // code.js handles via SELECTION_MULTIPLE context
+    var count = state.multiSelectedCount || 0;
+    if (count >= 2) {
+      $('multi-suggest-count').textContent = count;
+      $('multi-suggest-modal').style.display = 'flex';
+    } else {
+      send('AI_SUGGEST_ALL');
+    }
+  });
+  $('multi-suggest-cancel').addEventListener('click', function() {
+    $('multi-suggest-modal').style.display = 'none';
+  });
+  $('multi-suggest-go').addEventListener('click', function() {
+    $('multi-suggest-modal').style.display = 'none';
     send('AI_SUGGEST_ALL');
   });
   $('multi-step-btn').addEventListener('click', () => {
