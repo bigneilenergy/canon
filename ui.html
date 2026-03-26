@@ -2132,6 +2132,7 @@ html, body {
         <div class="export-btns">
           <button class="btn btn-secondary btn-sm" id="export-md-btn" style="flex:1">Export Markdown</button>
           <button class="btn btn-secondary btn-sm" id="export-json-btn" style="flex:1">Export JSON</button>
+          <button class="btn btn-secondary btn-sm" id="export-html-btn" style="flex:1">Export HTML</button>
         </div>
         <div id="export-empty-msg" style="display:none;margin-top:8px;font-size:10px;opacity:0.6">No documented components found. Document at least one component before exporting.</div>
       </div>
@@ -3504,8 +3505,10 @@ function validateConvention(name) {
 function restoreExportBtns() {
   $('export-md-btn').disabled = false;
   $('export-json-btn').disabled = false;
+  $('export-html-btn').disabled = false;
   $('export-md-btn').textContent = 'Export Markdown';
   $('export-json-btn').textContent = 'Export JSON';
+  $('export-html-btn').textContent = 'Export HTML';
 }
 
 function handleExportData(msg) {
@@ -3522,6 +3525,15 @@ function handleExportData(msg) {
     a.download = msg.zipName;
     a.click();
     URL.revokeObjectURL(url);
+  } else if (msg.format === 'html') {
+    const htmlString = buildHtmlDocSite(msg.data);
+    const blob = new Blob([htmlString], { type: 'text/html;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = msg.filename;
+    a.click();
+    URL.revokeObjectURL(url);
   } else {
     // JSON: single file download.
     const blob = new Blob([msg.content], { type: 'application/json' });
@@ -3532,6 +3544,224 @@ function handleExportData(msg) {
     a.click();
     URL.revokeObjectURL(url);
   }
+}
+
+// ── HTML doc site generator ───────────────────────────────────────────────────
+function buildHtmlDocSite(data) {
+  function escapeHtml(str) {
+    if (!str && str !== 0) return '';
+    return String(str)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+  }
+
+  var themeStyle = (data.theme && data.theme.style) || 'dark';
+  var accent = (data.theme && data.theme.accent) || '#F5A623';
+
+  var themeVars;
+  if (themeStyle === 'light') {
+    themeVars = '--bg:#FFFFFF;--bg-card:#F7F7F7;--bg-divider:#E6E6E6;--text:rgba(23,23,23,0.9);--text-sub:rgba(23,23,23,0.45);--border:rgba(0,0,0,0.08);';
+  } else if (themeStyle === 'neutral') {
+    themeVars = '--bg:#F5F5F5;--bg-card:#EBEBEB;--bg-divider:#DEDEDE;--text:rgba(31,31,31,0.9);--text-sub:rgba(31,31,31,0.45);--border:rgba(0,0,0,0.07);';
+  } else {
+    themeVars = '--bg:#141414;--bg-card:#1F1F1F;--bg-divider:#2A2A2A;--text:rgba(255,255,255,0.9);--text-sub:rgba(255,255,255,0.4);--border:rgba(255,255,255,0.08);';
+  }
+
+  var exportDate = '';
+  try {
+    var d = new Date(data.exportedAt);
+    exportDate = d.toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric' });
+  } catch(e) { exportDate = data.exportedAt || ''; }
+
+  var cov = data.coverage || { documented: 0, total: 0, percent: 0 };
+  var covPct = cov.percent || 0;
+
+  var fwLabels = { material: 'Material (Google)', carbon: 'Carbon (IBM)', fluent: 'Fluent (Microsoft)', hig: 'HIG (Apple)' };
+  var convLabels = { slash: 'Slash', kebab: 'Kebab', camel: 'Camel', custom: 'Custom' };
+  var fwLabel = fwLabels[data.framework] || '';
+  var convLabel = convLabels[data.convention] || '';
+
+  var metaPills = '';
+  if (fwLabel) metaPills += `<span class="meta-pill">${escapeHtml(fwLabel)}</span>`;
+  if (convLabel) metaPills += `<span class="meta-pill">${escapeHtml(convLabel)} naming</span>`;
+
+  // Group components by pageName, preserving insertion order
+  var pageOrder = [];
+  var pageMap = {};
+  var components = data.components || [];
+  for (var i = 0; i < components.length; i++) {
+    var c = components[i];
+    var pg = c.pageName || 'Unknown';
+    if (!pageMap[pg]) { pageMap[pg] = []; pageOrder.push(pg); }
+    pageMap[pg].push(c);
+  }
+
+  function statusPill(status) {
+    if (!status) return '';
+    var clsMap = { 'Draft': 'status-draft', 'In Review': 'status-review', 'Ready for Handoff': 'status-ready', 'Deprecated': 'status-deprecated' };
+    var cls = clsMap[status] || 'status-draft';
+    return `<span class="status-pill ${cls}">${escapeHtml(status)}</span>`;
+  }
+
+  function fieldRow(label, value, isArray) {
+    var isEmpty = false;
+    var displayVal = '';
+    if (isArray) {
+      var arr = Array.isArray(value) ? value.filter(Boolean) : [];
+      if (arr.length === 0) { isEmpty = true; displayVal = '&mdash;'; }
+      else { displayVal = escapeHtml(arr.join(', ')); }
+    } else {
+      if (!value || !String(value).trim()) { isEmpty = true; displayVal = '&mdash;'; }
+      else { displayVal = escapeHtml(String(value)); }
+    }
+    return `<div class="field-row${isEmpty ? ' field-empty' : ''}"><div class="field-label">${escapeHtml(label)}</div><div class="field-value">${displayVal}</div></div>`;
+  }
+
+  function componentCard(comp) {
+    var doc = comp.documentation || {};
+    var lastDoc = '';
+    try {
+      if (comp.lastDocumented) {
+        var ld = new Date(comp.lastDocumented);
+        lastDoc = ld.toLocaleDateString('en-US', { year: 'numeric', month: 'short', day: 'numeric' });
+      }
+    } catch(e) {}
+    var tokArr = Array.isArray(doc.tokensUsed) ? doc.tokensUsed.filter(Boolean) : [];
+    var tokEmpty = tokArr.length === 0;
+    var tokVal = tokEmpty ? '&mdash;' : escapeHtml(tokArr.join('\n'));
+    return `<div class="component-card" data-name="${escapeHtml((comp.displayName || comp.name || '').toLowerCase())}">
+      <div class="card-header">
+        <div class="card-header-left">
+          <div class="card-display-name">${escapeHtml(comp.displayName || comp.name || '')}</div>
+          <div class="card-full-name">${escapeHtml(comp.name || '')}</div>
+          ${lastDoc ? `<div class="card-date">Last documented: ${escapeHtml(lastDoc)}</div>` : ''}
+        </div>
+        <div class="card-header-right">${statusPill(comp.status)}</div>
+      </div>
+      <div class="card-fields">
+        ${fieldRow('Design Rationale', doc.designRationale)}
+        ${fieldRow('When to Use', doc.whenToUse)}
+        ${fieldRow('When Not to Use', doc.whenNotToUse)}
+        ${fieldRow('Variant Decision Guide', doc.variantDecisionGuide)}
+        ${fieldRow('Design Principles Applied', doc.designPrinciples)}
+        ${fieldRow('Accessibility Notes', doc.accessibilityNotes)}
+        ${fieldRow('Contribution Notes', doc.contributionNotes)}
+        ${fieldRow('Evolution Notes', doc.evolutionNotes)}
+        ${fieldRow('Related Components', doc.relatedComponents, true)}
+        <div class="field-row${tokEmpty ? ' field-empty' : ''}"><div class="field-label">Tokens Used</div><div class="field-value" style="white-space:pre-wrap">${tokVal}</div></div>
+      </div>
+    </div>`;
+  }
+
+  var pageGroupsHtml = '';
+  for (var pi = 0; pi < pageOrder.length; pi++) {
+    var pgName = pageOrder[pi];
+    var pgComps = pageMap[pgName];
+    var cardsHtml = '';
+    for (var ci = 0; ci < pgComps.length; ci++) { cardsHtml += componentCard(pgComps[ci]); }
+    pageGroupsHtml += `<div class="page-group"><h2 class="page-heading">${escapeHtml(pgName)}</h2><div class="component-grid">${cardsHtml}</div></div>`;
+  }
+
+  var foundationsHtml = '';
+  var foundations = data.foundations || [];
+  if (foundations.length > 0) {
+    var fdnCards = '';
+    for (var fi = 0; fi < foundations.length; fi++) {
+      var fdn = foundations[fi];
+      var fdnDesc  = fdn.description ? fieldRow('Description', fdn.description) : '';
+      var fdnUsage = fdn.usageNotes  ? fieldRow('Usage Notes', fdn.usageNotes)  : '';
+      var fdnDonts = fdn.donts       ? fieldRow("Don\u2019ts", fdn.donts)       : '';
+      fdnCards += `<div class="component-card">
+        <div class="card-header">
+          <div class="card-header-left"><div class="card-display-name">${escapeHtml(fdn.prefix || '')}</div></div>
+          <div class="card-header-right"><span class="meta-pill">${escapeHtml(fdn.type || '')}</span></div>
+        </div>
+        <div class="card-fields">${fdnDesc}${fdnUsage}${fdnDonts}</div>
+      </div>`;
+    }
+    foundationsHtml = `<div class="page-group"><h2 class="page-heading">Foundations</h2><div class="component-grid">${fdnCards}</div></div>`;
+  }
+
+  var fileName = escapeHtml(data.file && data.file.name ? data.file.name : 'Canon Docs');
+
+  // Split script tags so the HTML parser does not close ui.html script block early
+  var scriptOpen  = '<' + 'script>';
+  var scriptClose = '</' + 'script>';
+  var searchScript = `(function(){var s=document.getElementById('component-search');if(!s)return;s.addEventListener('input',function(){var t=this.value.toLowerCase();var groups=document.querySelectorAll('.page-group');for(var gi=0;gi<groups.length;gi++){var g=groups[gi];var cards=g.querySelectorAll('.component-card');var vis=0;for(var ci=0;ci<cards.length;ci++){var n=(cards[ci].getAttribute('data-name')||'').toLowerCase();var show=!t||n.indexOf(t)!==-1;cards[ci].style.display=show?'':'none';if(show)vis++;}g.style.display=(vis===0&&t)?'none':'';}});})();`;
+
+  return `<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1.0">
+<title>${fileName} \u00b7 Canon Docs</title>
+<style>
+:root{${themeVars}--accent:${accent};--radius:6px;--font:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;}
+*,*::before,*::after{box-sizing:border-box;margin:0;padding:0;}
+body{background:var(--bg);color:var(--text);font-family:var(--font);font-size:14px;line-height:1.6;padding:48px 24px 80px;}
+.container{max-width:960px;margin:0 auto;}
+h1{font-size:28px;font-weight:700;margin-bottom:4px;}
+.export-date{font-size:13px;color:var(--text-sub);margin-bottom:24px;}
+.coverage-bar-wrap{margin-bottom:12px;}
+.coverage-bar-track{height:4px;background:var(--border);border-radius:2px;margin-bottom:8px;}
+.coverage-bar-fill{height:4px;background:var(--accent);border-radius:2px;}
+.coverage-text{font-size:12px;color:var(--text-sub);}
+.meta-pills{display:flex;flex-wrap:wrap;gap:6px;margin-top:12px;margin-bottom:32px;}
+.meta-pill{font-size:11px;padding:2px 8px;border-radius:4px;border:1px solid var(--border);color:var(--text-sub);}
+.search-wrap{margin-bottom:32px;}
+.search-input{width:100%;background:var(--bg-card);border:1px solid var(--border);border-radius:var(--radius);color:var(--text);font-family:var(--font);font-size:13px;padding:8px 12px;outline:none;}
+.search-input:focus{border-color:var(--accent);}
+.search-input::placeholder{color:var(--text-sub);}
+.page-group{margin-bottom:48px;}
+.page-heading{font-size:13px;font-weight:600;letter-spacing:0.06em;text-transform:uppercase;color:var(--text-sub);margin-bottom:16px;padding-bottom:8px;border-bottom:1px solid var(--border);}
+.component-grid{display:grid;grid-template-columns:repeat(2,1fr);gap:16px;}
+@media(max-width:700px){.component-grid{grid-template-columns:1fr;}}
+.component-card{background:var(--bg-card);border:1px solid var(--border);border-radius:var(--radius);padding:16px;overflow:hidden;}
+.card-header{display:flex;justify-content:space-between;align-items:flex-start;gap:8px;margin-bottom:12px;}
+.card-header-left{flex:1;min-width:0;}
+.card-display-name{font-size:14px;font-weight:600;color:var(--text);word-break:break-word;}
+.card-full-name{font-size:11px;color:var(--text-sub);margin-top:2px;word-break:break-word;}
+.card-date{font-size:11px;color:var(--text-sub);margin-top:4px;opacity:0.7;}
+.status-pill{font-size:11px;padding:2px 8px;border-radius:4px;white-space:nowrap;flex-shrink:0;}
+.status-draft{border:1px solid var(--border);color:var(--text-sub);}
+.status-review{background:#F5A623;color:#1a1000;border:none;}
+.status-ready{background:#34A853;color:#fff;border:none;}
+.status-deprecated{background:#EA4335;color:#fff;border:none;}
+.card-fields{display:flex;flex-direction:column;gap:8px;}
+.field-row{display:flex;flex-direction:column;gap:2px;}
+.field-label{font-size:10px;font-weight:600;letter-spacing:0.05em;text-transform:uppercase;color:var(--text-sub);}
+.field-value{font-size:13px;color:var(--text);white-space:pre-wrap;word-break:break-word;}
+.field-empty .field-label{opacity:0.5;}
+.field-empty .field-value{color:var(--text-sub);opacity:0.5;}
+footer{margin-top:64px;padding-top:24px;border-top:1px solid var(--border);font-size:12px;color:var(--text-sub);}
+footer a{color:var(--accent);text-decoration:none;}
+footer a:hover{text-decoration:underline;}
+.footer-sub{margin-top:4px;opacity:0.6;}
+</style>
+</head>
+<body>
+<div class="container">
+  <h1>${fileName}</h1>
+  <div class="export-date">${escapeHtml(exportDate)}</div>
+  <div class="coverage-bar-wrap">
+    <div class="coverage-bar-track"><div class="coverage-bar-fill" style="width:${covPct}%"></div></div>
+    <div class="coverage-text">${cov.documented} of ${cov.total} components documented (${covPct}%)</div>
+  </div>
+  <div class="meta-pills">${metaPills}</div>
+  <div class="search-wrap"><input type="text" id="component-search" class="search-input" placeholder="Search components\u2026" /></div>
+  ${pageGroupsHtml}
+  ${foundationsHtml}
+  <footer>
+    <div>Generated by \u25c6 <a href="https://neilaguinaldo.com/canon.html" target="_blank" rel="noopener">canon</a></div>
+    <div class="footer-sub">${escapeHtml(exportDate)} \u00b7 ${fileName}</div>
+  </footer>
+</div>
+${scriptOpen}${searchScript}${scriptClose}
+</body>
+</html>`;
 }
 
 // ── Minimal stored-zip generator (no compression, pure JS, no dependencies) ──
@@ -4057,14 +4287,23 @@ function bindEvents() {
   $('export-md-btn').addEventListener('click', () => {
     $('export-md-btn').disabled = true;
     $('export-json-btn').disabled = true;
+    $('export-html-btn').disabled = true;
     $('export-md-btn').textContent = 'Exporting…';
     send('EXPORT', { format: 'markdown' });
   });
   $('export-json-btn').addEventListener('click', () => {
     $('export-md-btn').disabled = true;
     $('export-json-btn').disabled = true;
+    $('export-html-btn').disabled = true;
     $('export-json-btn').textContent = 'Exporting…';
     send('EXPORT', { format: 'json' });
+  });
+  $('export-html-btn').addEventListener('click', function() {
+    $('export-md-btn').disabled = true;
+    $('export-json-btn').disabled = true;
+    $('export-html-btn').disabled = true;
+    $('export-html-btn').textContent = 'Exporting\u2026';
+    send('EXPORT', { format: 'html' });
   });
 
   // Revisit onboarding
