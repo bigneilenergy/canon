@@ -3389,10 +3389,16 @@ async function handleExport(msg) {
     return;
   }
 
+  var totalCount = allComponents.length;
   const dateStr = new Date().toISOString().substring(0, 10);
 
   if (format === 'json') {
-    const components = documented.map(function(e) { return buildJsonEntry(e.node, e.data, settings); });
+    const components = documented.map(function(e) {
+      var pg = findPageForNode(e.node);
+      var pgName = pg ? pg.name : 'Unknown';
+      var secName = deriveSectionName(e.node);
+      return buildJsonEntry(e.node, e.data, settings, pgName, secName);
+    });
     var foundationsGroups = buildFoundationsExport();
     const output = {
       canon: {
@@ -3411,6 +3417,39 @@ async function handleExport(msg) {
       format: 'json',
       content: JSON.stringify(output, null, 2),
       filename: 'canon-export-' + dateStr + '.json',
+    });
+  } else if (format === 'html') {
+    var htmlComponents = documented.map(function(e) {
+      var pg = findPageForNode(e.node);
+      var pgName = pg ? pg.name : 'Unknown';
+      var secName = deriveSectionName(e.node);
+      return buildJsonEntry(e.node, e.data, settings, pgName, secName);
+    });
+    var htmlFoundations = buildFoundationsExport();
+    figma.ui.postMessage({
+      type: 'EXPORT_DATA',
+      format: 'html',
+      data: {
+        file: {
+          name: figma.root.name,
+          key: figma.fileKey || '',
+        },
+        exportedAt: new Date().toISOString(),
+        coverage: {
+          documented: documented.length,
+          total: totalCount,
+          percent: totalCount > 0 ? Math.round((documented.length / totalCount) * 100) : 0,
+        },
+        theme: {
+          style: settings.theme || 'dark',
+          accent: settings.accent || '#F5A623',
+        },
+        framework: settings.framework || 'none',
+        convention: settings.conv || 'slash',
+        components: htmlComponents,
+        foundations: htmlFoundations,
+      },
+      filename: 'canon-docs-' + dateStr + '.html',
     });
   } else {
     // Markdown: one file per component, bundled as a zip by the UI.
@@ -3431,7 +3470,7 @@ async function handleExport(msg) {
   }
 }
 
-function buildJsonEntry(node, data, settings) {
+function buildJsonEntry(node, data, settings, pageName, sectionName) {
   const statusLabels  = { draft: 'Draft', review: 'In Review', ready: 'Ready for Handoff', deprecated: 'Deprecated' };
   const fwLabels      = { material: 'Material (Google)', carbon: 'Carbon (IBM)', fluent: 'Fluent (Microsoft)', hig: 'HIG (Apple)' };
   const convLabels    = { slash: 'Slash', dot: 'Dot', dash: 'Dash', camel: 'Camel' };
@@ -3458,6 +3497,8 @@ function buildJsonEntry(node, data, settings) {
     key:               componentKey,
     name:              fullName,
     displayName:       displayName,
+    pageName:          pageName || 'Unknown',
+    sectionName:       sectionName || 'Other',
     lastDocumented:    data.ld ? new Date(data.ld).toISOString() : null,
     status:            statusLabels[data.s] || null,
     framework:         fwLabels[settings.framework] || null,
