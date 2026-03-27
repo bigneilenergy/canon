@@ -3558,17 +3558,14 @@ function buildHtmlDocSite(data) {
       .replace(/'/g, '&#39;');
   }
 
-  var themeStyle = (data.theme && data.theme.style) || 'dark';
-  var accent = (data.theme && data.theme.accent) || '#F5A623';
-
-  var themeVars;
-  if (themeStyle === 'light') {
-    themeVars = '--bg:#FFFFFF;--bg-card:#F7F7F7;--bg-divider:#E6E6E6;--text:rgba(23,23,23,0.9);--text-sub:rgba(23,23,23,0.45);--border:rgba(0,0,0,0.08);';
-  } else if (themeStyle === 'neutral') {
-    themeVars = '--bg:#F5F5F5;--bg-card:#EBEBEB;--bg-divider:#DEDEDE;--text:rgba(31,31,31,0.9);--text-sub:rgba(31,31,31,0.45);--border:rgba(0,0,0,0.07);';
-  } else {
-    themeVars = '--bg:#141414;--bg-card:#1F1F1F;--bg-divider:#2A2A2A;--text:rgba(255,255,255,0.9);--text-sub:rgba(255,255,255,0.4);--border:rgba(255,255,255,0.08);';
+  function slugify(str) {
+    return (str || '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
   }
+
+  var themeStyle = (data.theme && data.theme.style) || 'dark';
+  var validThemes = ['dark', 'light', 'neutral'];
+  if (validThemes.indexOf(themeStyle) === -1) themeStyle = 'dark';
+  var accent = (data.theme && data.theme.accent) || '#F5A623';
 
   var exportDate = '';
   try {
@@ -3660,9 +3657,10 @@ function buildHtmlDocSite(data) {
   for (var pi = 0; pi < pageOrder.length; pi++) {
     var pgName = pageOrder[pi];
     var pgComps = pageMap[pgName];
+    var pgSlug = slugify(pgName);
     var cardsHtml = '';
     for (var ci = 0; ci < pgComps.length; ci++) { cardsHtml += componentCard(pgComps[ci]); }
-    pageGroupsHtml += `<div class="page-group"><h2 class="page-heading">${escapeHtml(pgName)}</h2><div class="component-grid">${cardsHtml}</div></div>`;
+    pageGroupsHtml += `<div class="page-group" id="page-${pgSlug}"><h2 class="page-heading">${escapeHtml(pgName)}</h2><div class="component-grid">${cardsHtml}</div></div>`;
   }
 
   var foundationsHtml = '';
@@ -3674,7 +3672,7 @@ function buildHtmlDocSite(data) {
       var fdnDesc  = fdn.description ? fieldRow('Description', fdn.description) : '';
       var fdnUsage = fdn.usageNotes  ? fieldRow('Usage Notes', fdn.usageNotes)  : '';
       var fdnDonts = fdn.donts       ? fieldRow("Don\u2019ts", fdn.donts)       : '';
-      fdnCards += `<div class="component-card">
+      fdnCards += `<div class="component-card" data-name="${escapeHtml((fdn.prefix || '').toLowerCase())}">
         <div class="card-header">
           <div class="card-header-left"><div class="card-display-name">${escapeHtml(fdn.prefix || '')}</div></div>
           <div class="card-header-right"><span class="meta-pill">${escapeHtml(fdn.type || '')}</span></div>
@@ -3682,26 +3680,141 @@ function buildHtmlDocSite(data) {
         <div class="card-fields">${fdnDesc}${fdnUsage}${fdnDonts}</div>
       </div>`;
     }
-    foundationsHtml = `<div class="page-group"><h2 class="page-heading">Foundations</h2><div class="component-grid">${fdnCards}</div></div>`;
+    foundationsHtml = `<div class="page-group" id="page-foundations"><h2 class="page-heading">Foundations</h2><div class="component-grid">${fdnCards}</div></div>`;
   }
 
   var fileName = escapeHtml(data.file && data.file.name ? data.file.name : 'Canon Docs');
 
-  // Split script tags so the HTML parser does not close ui.html script block early
+  // Health dot color helper
+  function dotColor(pct) {
+    if (pct >= 100) return '#34A853';
+    if (pct >= 50)  return '#F5A623';
+    return '#EA4335';
+  }
+
+  var pageCoverageMap = data.pageCoverage || {};
+  var pageDocumentedMap = data.pageDocumented || {};
+
+  // Build sidebar nav items for each page
+  var pageNavItemsHtml = '';
+  for (var pni = 0; pni < pageOrder.length; pni++) {
+    var pnName = pageOrder[pni];
+    var pnSlug = slugify(pnName);
+    var pnTotal = pageCoverageMap[pnName] || 0;
+    var pnDoc   = pageDocumentedMap[pnName] || 0;
+    var pnPct   = pnTotal > 0 ? Math.round(pnDoc / pnTotal * 100) : 0;
+    var pnDot   = dotColor(pnPct);
+    pageNavItemsHtml += `<li><a class="nav-item" data-page="${pnSlug}" href="#page-${pnSlug}"><span>${escapeHtml(pnName)}</span><span class="nav-right"><span class="nav-dot" style="background:${pnDot}"></span><span class="nav-count">${pnDoc}</span></span></a></li>`;
+  }
+
+  var foundationsNavItemHtml = '';
+  if (foundations.length > 0) {
+    foundationsNavItemHtml = `<li class="nav-section-label">Other</li><li><a class="nav-item" data-page="foundations" href="#page-foundations"><span>Foundations</span><span class="nav-right"><span class="nav-count">${foundations.length}</span></span></a></li>`;
+  }
+
+  var allDotColor = dotColor(covPct);
+
+  var sidebarHtml = `<nav class="sidebar">
+  <div class="sidebar-header">
+    <div class="sidebar-title">${fileName}</div>
+    <div class="sidebar-sub">Canon docs</div>
+  </div>
+  <ul class="nav-list">
+    <li><a class="nav-item active" data-page="all" href="#"><span>All documented</span><span class="nav-right"><span class="nav-dot" style="background:${allDotColor}"></span><span class="nav-count">${cov.documented}</span></span></a></li>
+    <li class="nav-section-label">Pages</li>
+    ${pageNavItemsHtml}
+    ${foundationsNavItemHtml}
+  </ul>
+  <div class="nav-legend">
+    <div class="nav-legend-row"><span class="nav-dot" style="background:#34A853"></span> 100%</div>
+    <div class="nav-legend-row"><span class="nav-dot" style="background:#F5A623"></span> 50\u201399%</div>
+    <div class="nav-legend-row"><span class="nav-dot" style="background:#EA4335"></span> Under 50%</div>
+  </div>
+</nav>`;
+
+  // Theme switcher: active class matches initial themeStyle
+  var themeSwitcherHtml = `<div class="theme-switcher"><button class="theme-btn${themeStyle === 'dark' ? ' active' : ''}" data-theme="dark">Dark</button><button class="theme-btn${themeStyle === 'light' ? ' active' : ''}" data-theme="light">Light</button><button class="theme-btn${themeStyle === 'neutral' ? ' active' : ''}" data-theme="neutral">Neutral</button></div>`;
+
+  // Split tag strings so the HTML parser does not close this script block early
   var scriptOpen  = '<' + 'script>';
   var scriptClose = '</' + 'script>';
-  var searchScript = `(function(){var s=document.getElementById('component-search');if(!s)return;s.addEventListener('input',function(){var t=this.value.toLowerCase();var groups=document.querySelectorAll('.page-group');for(var gi=0;gi<groups.length;gi++){var g=groups[gi];var cards=g.querySelectorAll('.component-card');var vis=0;for(var ci=0;ci<cards.length;ci++){var n=(cards[ci].getAttribute('data-name')||'').toLowerCase();var show=!t||n.indexOf(t)!==-1;cards[ci].style.display=show?'':'none';if(show)vis++;}g.style.display=(vis===0&&t)?'none':'';}});})();`;
+
+  // Inline JS: sidebar filtering, search filtering, theme switching — all use indexed for loops
+  var inlineScript = '(function(){' +
+    'var currentSlug="all";' +
+    'var navItems=document.querySelectorAll(".nav-item[data-page]");' +
+    'var pageGroups=document.querySelectorAll(".page-group");' +
+    'var searchInput=document.getElementById("component-search");' +
+    'var themeBtns=document.querySelectorAll(".theme-btn");' +
+    'function applyFilters(){' +
+      'var t=searchInput?searchInput.value.toLowerCase():"";' +
+      'for(var gi=0;gi<pageGroups.length;gi++){' +
+        'var g=pageGroups[gi];' +
+        'var cards=g.querySelectorAll(".component-card");' +
+        'if(!t){' +
+          'for(var ci0=0;ci0<cards.length;ci0++){cards[ci0].style.display="";}' +
+          'g.style.display="";continue;' +
+        '}' +
+        'var vis=0;' +
+        'for(var ci=0;ci<cards.length;ci++){' +
+          'var n=(cards[ci].getAttribute("data-name")||"").toLowerCase();' +
+          'var show=n.indexOf(t)!==-1;' +
+          'cards[ci].style.display=show?"":"none";' +
+          'if(show)vis++;' +
+        '}' +
+        'g.style.display=vis===0?"none":"";' +
+      '}' +
+    '}' +
+    'for(var ni2=0;ni2<navItems.length;ni2++){' +
+      'navItems[ni2].addEventListener("click",function(e){' +
+        'e.preventDefault();' +
+        'var slug=this.getAttribute("data-page");' +
+        'currentSlug=slug;' +
+        'for(var ni3=0;ni3<navItems.length;ni3++){navItems[ni3].classList.toggle("active",navItems[ni3].getAttribute("data-page")===slug);}' +
+        'applyFilters();' +
+        'if(slug!=="all"){var el=document.getElementById("page-"+slug);if(el)el.scrollIntoView({behavior:"smooth"});}' +
+      '});' +
+    '}' +
+    'if(searchInput){searchInput.addEventListener("input",applyFilters);}' +
+    'for(var ti=0;ti<themeBtns.length;ti++){' +
+      'themeBtns[ti].addEventListener("click",function(){' +
+        'var theme=this.getAttribute("data-theme");' +
+        'var html=document.documentElement;' +
+        'html.classList.remove("theme-dark","theme-light","theme-neutral");' +
+        'html.classList.add("theme-"+theme);' +
+        'for(var bi=0;bi<themeBtns.length;bi++){themeBtns[bi].classList.toggle("active",themeBtns[bi].getAttribute("data-theme")===theme);}' +
+      '});' +
+    '}' +
+  '})();';
 
   return `<!DOCTYPE html>
-<html lang="en">
+<html lang="en" class="theme-${themeStyle}">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1.0">
 <title>${fileName} \u00b7 Canon Docs</title>
 <style>
-:root{${themeVars}--accent:${accent};--radius:6px;--font:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;}
+:root{--accent:${accent};--radius:6px;--font:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;}
+.theme-dark{--bg:#141414;--bg-card:#1F1F1F;--bg-divider:#2A2A2A;--text:rgba(255,255,255,0.9);--text-sub:rgba(255,255,255,0.4);--border:rgba(255,255,255,0.08);--btn-border:rgba(255,255,255,0.3);--btn-text:rgba(255,255,255,0.6);--btn-active-bg:rgba(255,255,255,0.15);--btn-active-text:#fff;}
+.theme-light{--bg:#FFFFFF;--bg-card:#F7F7F7;--bg-divider:#E6E6E6;--text:rgba(23,23,23,0.9);--text-sub:rgba(23,23,23,0.45);--border:rgba(0,0,0,0.08);--btn-border:#999;--btn-text:#555;--btn-active-bg:#eee;--btn-active-text:#1a1a1a;}
+.theme-neutral{--bg:#F5F5F5;--bg-card:#EBEBEB;--bg-divider:#DEDEDE;--text:rgba(31,31,31,0.9);--text-sub:rgba(31,31,31,0.45);--border:rgba(0,0,0,0.07);--btn-border:#999;--btn-text:#555;--btn-active-bg:#ddd;--btn-active-text:#1f1f1f;}
 *,*::before,*::after{box-sizing:border-box;margin:0;padding:0;}
-body{background:var(--bg);color:var(--text);font-family:var(--font);font-size:14px;line-height:1.6;padding:48px 24px 80px;}
+body{background:var(--bg);color:var(--text);font-family:var(--font);font-size:14px;line-height:1.6;padding:0;}
+.sidebar{position:fixed;top:0;left:0;width:240px;height:100vh;overflow-y:auto;background:var(--bg-card);border-right:1px solid var(--border);padding:20px 0;z-index:100;display:flex;flex-direction:column;}
+.sidebar-header{padding:0 16px 16px;border-bottom:1px solid var(--border);}
+.sidebar-title{font-size:13px;font-weight:600;color:var(--text);}
+.sidebar-sub{font-size:11px;color:var(--text-sub);margin-top:2px;}
+.nav-list{list-style:none;padding:8px 0;flex:1;overflow-y:auto;}
+.nav-item{display:flex;justify-content:space-between;align-items:center;padding:7px 16px;font-size:12px;color:var(--text-sub);cursor:pointer;border-left:2px solid transparent;text-decoration:none;}
+.nav-item:hover{background:var(--bg-divider);}
+.nav-item.active{color:var(--text);border-left-color:var(--accent);background:var(--bg-divider);}
+.nav-right{display:flex;align-items:center;gap:6px;}
+.nav-dot{width:6px;height:6px;border-radius:50%;flex-shrink:0;}
+.nav-count{font-size:10px;color:var(--text-sub);}
+.nav-section-label{font-size:10px;font-weight:600;letter-spacing:0.06em;text-transform:uppercase;color:var(--text-sub);opacity:0.7;padding:16px 16px 6px;}
+.nav-legend{padding:12px 16px 0;border-top:1px solid var(--border);font-size:10px;color:var(--text-sub);opacity:0.6;}
+.nav-legend-row{display:flex;align-items:center;gap:5px;margin-bottom:4px;}
+.main-content{margin-left:240px;padding:48px 24px 80px;}
 .container{max-width:960px;margin:0 auto;}
 h1{font-size:28px;font-weight:700;margin-bottom:4px;}
 .export-date{font-size:13px;color:var(--text-sub);margin-bottom:24px;}
@@ -3719,6 +3832,7 @@ h1{font-size:28px;font-weight:700;margin-bottom:4px;}
 .page-heading{font-size:13px;font-weight:600;letter-spacing:0.06em;text-transform:uppercase;color:var(--text-sub);margin-bottom:16px;padding-bottom:8px;border-bottom:1px solid var(--border);}
 .component-grid{display:grid;grid-template-columns:repeat(2,1fr);gap:16px;}
 @media(max-width:700px){.component-grid{grid-template-columns:1fr;}}
+@media(max-width:800px){.sidebar{display:none;}.main-content{margin-left:0;padding:32px 16px 60px;}}
 .component-card{background:var(--bg-card);border:1px solid var(--border);border-radius:var(--radius);padding:16px;overflow:hidden;}
 .card-header{display:flex;justify-content:space-between;align-items:flex-start;gap:8px;margin-bottom:12px;}
 .card-header-left{flex:1;min-width:0;}
@@ -3736,6 +3850,11 @@ h1{font-size:28px;font-weight:700;margin-bottom:4px;}
 .field-value{font-size:13px;color:var(--text);white-space:pre-wrap;word-break:break-word;}
 .field-empty .field-label{opacity:0.5;}
 .field-empty .field-value{color:var(--text-sub);opacity:0.5;}
+.theme-switcher{display:inline-flex;border:1px solid var(--btn-border);border-radius:5px;overflow:hidden;}
+.theme-btn{background:transparent;border:none;border-right:1px solid var(--btn-border);color:var(--btn-text);cursor:pointer;padding:2px 10px;font-size:11px;font-family:inherit;font-weight:500;line-height:18px;}
+.theme-btn:last-child{border-right:none;}
+.theme-btn:hover{background:var(--btn-active-bg);color:var(--btn-active-text);}
+.theme-btn.active{background:var(--btn-active-bg);color:var(--btn-active-text);}
 footer{margin-top:64px;padding-top:24px;border-top:1px solid var(--border);font-size:12px;color:var(--text-sub);}
 footer a{color:var(--accent);text-decoration:none;}
 footer a:hover{text-decoration:underline;}
@@ -3743,8 +3862,13 @@ footer a:hover{text-decoration:underline;}
 </style>
 </head>
 <body>
+${sidebarHtml}
+<main class="main-content">
 <div class="container">
-  <h1>${fileName}</h1>
+  <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px;">
+    <h1>${fileName}</h1>
+    ${themeSwitcherHtml}
+  </div>
   <div class="export-date">${escapeHtml(exportDate)}</div>
   <div class="coverage-bar-wrap">
     <div class="coverage-bar-track"><div class="coverage-bar-fill" style="width:${covPct}%"></div></div>
@@ -3759,7 +3883,8 @@ footer a:hover{text-decoration:underline;}
     <div class="footer-sub">${escapeHtml(exportDate)} \u00b7 ${fileName}</div>
   </footer>
 </div>
-${scriptOpen}${searchScript}${scriptClose}
+</main>
+${scriptOpen}${inlineScript}${scriptClose}
 </body>
 </html>`;
 }

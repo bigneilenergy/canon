@@ -3392,6 +3392,20 @@ async function handleExport(msg) {
   var totalCount = allComponents.length;
   const dateStr = new Date().toISOString().substring(0, 10);
 
+  var pageTotals = {};
+  for (var pti = 0; pti < allComponents.length; pti++) {
+    var ptPage = findPageForNode(allComponents[pti]);
+    var ptName = ptPage ? ptPage.name : 'Unknown';
+    pageTotals[ptName] = (pageTotals[ptName] || 0) + 1;
+  }
+
+  var pageDocumented = {};
+  for (var pdi = 0; pdi < documented.length; pdi++) {
+    var pdPage = findPageForNode(documented[pdi].node);
+    var pdName = pdPage ? pdPage.name : 'Unknown';
+    pageDocumented[pdName] = (pageDocumented[pdName] || 0) + 1;
+  }
+
   if (format === 'json') {
     const components = documented.map(function(e) {
       var pg = findPageForNode(e.node);
@@ -3440,6 +3454,8 @@ async function handleExport(msg) {
           total: totalCount,
           percent: totalCount > 0 ? Math.round((documented.length / totalCount) * 100) : 0,
         },
+        pageCoverage: pageTotals,
+        pageDocumented: pageDocumented,
         theme: {
           style: settings.theme || 'dark',
           accent: settings.accent || '#F5A623',
