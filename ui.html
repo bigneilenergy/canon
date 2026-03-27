@@ -337,9 +337,9 @@ html, body {
   padding: 7px 9px;
   font-size: 11px;
   color: var(--text);
-  resize: vertical;
+  resize: none;
   min-height: 60px;
-  max-height: 200px;
+  overflow: hidden;
   line-height: 1.5;
   transition: border-color 0.15s, background 0.15s;
 }
@@ -2716,12 +2716,15 @@ function handleSelectionData(payload) {
       if (saved.length > 0) {
         ta.value = saved.join('\n');
         ta.placeholder = 'One token per line';
+        autoResize(ta);
       } else if (extracted.length > 0) {
         ta.value = extracted.join('\n');
         ta.placeholder = 'One token per line';
+        autoResize(ta);
       } else {
         ta.value = '';
         ta.placeholder = 'No tokens detected. Add manually.';
+        autoResize(ta);
       }
       return;
     }
@@ -2730,6 +2733,7 @@ function handleSelectionData(payload) {
     if (!ta) return;
     const val = (payload.fields && payload.fields[f.key]) || '';
     ta.value = val;
+    autoResize(ta);
     ta.classList.remove('ai-populated');
     const chip = $('ai-chip-' + f.key);
     if (chip) {
@@ -2814,6 +2818,7 @@ function renderDocFields() {
     if (!f.multi) ta.style.minHeight = '36px';
     ta.addEventListener('input', () => {
       updateCharCount(f.key, ta.value);
+      autoResize(ta);
       // If AI was generating and user typed, mark as user-typed
       if (state.fieldGenerating[f.key]) {
         state.fieldUserTyped[f.key] = true;
@@ -2886,6 +2891,12 @@ function renderDocFields() {
   });
 }
 
+function autoResize(ta) {
+  if (!ta) return;
+  ta.style.height = 'auto';
+  ta.style.height = ta.scrollHeight + 'px';
+}
+
 function updateCharCount(key, value) {
   const f = FIELDS.find(f => f.key === key);
   if (!f || !f.limit) return;
@@ -2948,6 +2959,7 @@ function handleAiResult(field, value) {
   const chip = $('ai-chip-' + field);
   if (!ta) return;
   ta.value = value;
+  autoResize(ta);
   ta.classList.add('ai-populated');
   if (chip) chip.style.display = 'block';
   updateCharCount(field, value);
