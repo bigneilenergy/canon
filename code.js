@@ -204,6 +204,29 @@ function settingsMatchLastSync(settings) {
   );
 }
 
+// ── Badge-sync snapshot ────────────────────────────────────────────────────────
+// Stores the two settings that syncPageBadges monitors so subsequent opens can
+// skip the full per-component badge traversal when nothing has changed.
+function readLastBadgeSyncSettings() {
+  try { return JSON.parse(figma.root.getPluginData('canonLastBadgeSync')); } catch(e) { return null; }
+}
+
+function writeLastBadgeSyncSettings(settings) {
+  figma.root.setPluginData('canonLastBadgeSync', JSON.stringify({
+    accent:        settings.accent        || '#F5A623',
+    badgesEnabled: settings.badgesEnabled !== false,
+  }));
+}
+
+function badgeSyncSettingsMatch(settings) {
+  var last = readLastBadgeSyncSettings();
+  if (!last) return false;
+  return (
+    (settings.accent        || '#F5A623')  === last.accent &&
+    (settings.badgesEnabled !== false)     === last.badgesEnabled
+  );
+}
+
 // ── Has-documented flag ────────────────────────────────────────────────────────
 // O(1) read — avoids parsing all scan cache chunks on every plugin open.
 // Three values: 'true' = confirmed; 'false' = confirmed none; '' (missing) = unknown.
@@ -487,6 +510,10 @@ async function handleSaveSettings(msg) {
         // Turned off → remove all page badges from canvas immediately
         await removeAllPageBadges();
         figma.commitUndo();
+        // Invalidate badge sync snapshot so syncPageBadges re-runs when badges are re-enabled.
+        // Without this, the snapshot would still show badgesEnabled:true and sync would be
+        // skipped on next open, leaving badges permanently absent.
+        figma.root.setPluginData('canonLastBadgeSync', '');
       }
       // Turned on → badges regenerate on next syncPageBadges (plugin open or rescan)
     }
@@ -1214,6 +1241,7 @@ async function handlePlaceFrame() {
     // Refresh page badge: recreates if deleted, repositions if moved, recolors if accent changed
     if (settings.loc === 'page') {
       await placePageBadge(master, settings);
+      writeLastBadgeSyncSettings(settings);
     }
     await refreshBadgeIfExists();
     // Zoom to both reference node and annotation frame in adjacent mode so the user
@@ -1251,6 +1279,7 @@ async function handlePlaceFrame() {
   await placeFrameInSection(frame, master, settings);
   if (settings.loc === 'page') {
     await placePageBadge(master, settings);
+    writeLastBadgeSyncSettings(settings);
   }
 
   // Store bidirectional link
@@ -2478,6 +2507,7 @@ async function handlePlaceBadge(msg) {
 
   try { figma.setFileThumbnailNode(coverFrame.parent); } catch (e) { /* ignore if not supported */ }
   figma.commitUndo();
+  writeLastBadgeSyncSettings(settings);
 
   figma.ui.postMessage({ type: 'BADGE_PLACED', hasBadge: true });
 }
@@ -3197,6 +3227,10 @@ async function syncPageBadges(settings) {
   // Hard stop: if badges are globally disabled, nothing to sync
   if (settings.badgesEnabled === false) return;
 
+  // Skip the full per-component traversal if nothing badge-relevant has changed
+  // since the last successful sync. Identical pattern to settingsMatchLastSync.
+  if (badgeSyncSettingsMatch(settings)) return;
+
   const scan = readScanCache();
   if (!scan || !scan.items) return;
 
@@ -3233,6 +3267,7 @@ async function syncPageBadges(settings) {
   }
 
   figma.commitUndo();
+  writeLastBadgeSyncSettings(settings);
 }
 
 async function refreshBadgeIfExists() {
@@ -4096,6 +4131,7 @@ async function handleResetAll() {
   figma.root.setPluginData('canonScan', '');
   figma.root.setPluginData('canonFoundations', '');
   figma.root.setPluginData('canonLastSyncSettings', '');
+  figma.root.setPluginData('canonLastBadgeSync', '');
   figma.root.setPluginData('canonHasDocumented', '');
   var knownChunks = 0;
   var rawMeta = figma.root.getPluginData('canonScanMeta');
