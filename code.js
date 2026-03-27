@@ -3021,6 +3021,54 @@ async function syncSettings(settings) {
     return { pendingRenames: [] };
   }
 
+  // Pre-scan: snapshot is missing (fresh install / Reset All) but frames may already
+  // match current settings. Walk each documented frame using only getNodeByIdAsync +
+  // readFrameMeta — no font loading, no rebuilds. If no frame has drift, write the
+  // snapshot and return immediately.
+  var _preScanDrift = false;
+  for (const _psItem of documented) {
+    let _psMaster;
+    try { _psMaster = await figma.getNodeByIdAsync(_psItem.id); } catch (e) { continue; }
+    if (!_psMaster) continue;
+
+    const _psData = readCanon(_psMaster);
+    if (!_psData.fid) continue;
+
+    let _psFrame;
+    try { _psFrame = await figma.getNodeByIdAsync(_psData.fid); } catch (e) { continue; }
+    if (!_psFrame || _psFrame.type !== 'FRAME') continue;
+
+    const _psMeta = readFrameMeta(_psFrame);
+    const _psHasMeta = (_psMeta.theme !== undefined || _psMeta.framework !== undefined ||
+                        _psMeta.loc !== undefined   || _psMeta.conv !== undefined ||
+                        _psMeta.accent !== undefined);
+
+    // No meta at all → pre-meta frame that needs a full visual rebuild.
+    if (!_psHasMeta) { _preScanDrift = true; break; }
+
+    // Partial meta: framework key missing. The full loop's else-if branch may call
+    // ensureFrameworkFlag on an existing flag child. We cannot detect that without
+    // reading children, so conservatively treat as drift.
+    if (_psMeta.framework === undefined) { _preScanDrift = true; break; }
+
+    // Mirror the full loop's drift checks exactly.
+    const _psStoredAccent  = _psMeta.accent !== undefined ? _psMeta.accent : '#F5A623';
+    const _psThemeChanged     = _psMeta.theme     !== undefined && _psMeta.theme     !== (settings.theme     || 'dark');
+    const _psAccentChanged    = _psStoredAccent   !== (settings.accent    || '#F5A623');
+    const _psConvChanged      = _psMeta.conv      !== undefined && _psMeta.conv      !== (settings.conv      || 'slash');
+    const _psLocChanged       = _psMeta.loc       !== undefined && _psMeta.loc       !== (settings.loc       || 'adjacent');
+    const _psFrameworkChanged = _psMeta.framework !== undefined && _psMeta.framework !== (settings.framework || 'none');
+
+    if (_psThemeChanged || _psAccentChanged || _psConvChanged || _psLocChanged || _psFrameworkChanged) {
+      _preScanDrift = true; break;
+    }
+  }
+
+  if (!_preScanDrift) {
+    try { writeLastSyncSettings(settings); } catch (e) { /* viewer seat */ }
+    return { pendingRenames: [] };
+  }
+
   const pendingRenames = [];
   const currentAccent = settings.accent || '#F5A623';
 
