@@ -1000,7 +1000,7 @@ async function handleAiSuggestAll() {
   const prompt = buildSuggestAllPrompt(emptyFields, payload);
 
   try {
-    const result = await callAi(provider || 'anthropic', apiKey, prompt, payload.screenshot);
+    const result = await callAi(provider || 'anthropic', apiKey, prompt, payload.screenshot, 2000);
     const parsed = parseSuggestAllResult(result, emptyFields);
 
     const ai = new Set(data.ai || []);
@@ -1154,7 +1154,8 @@ function parseSuggestAllResult(result, fields) {
   return {};
 }
 
-async function callAi(provider, apiKey, prompt, screenshot) {
+async function callAi(provider, apiKey, prompt, screenshot, maxTokens) {
+  var tokenLimit = maxTokens || 1024;
   let endpoint, headers, body;
 
   if (provider === 'anthropic') {
@@ -1171,7 +1172,7 @@ async function callAi(provider, apiKey, prompt, screenshot) {
     content.push({ type: 'text', text: prompt });
     body = JSON.stringify({
       model: 'claude-sonnet-4-6',
-      max_tokens: 1024,
+      max_tokens: tokenLimit,
       messages: [{ role: 'user', content }],
     });
   } else {
@@ -1187,7 +1188,7 @@ async function callAi(provider, apiKey, prompt, screenshot) {
     content.push({ type: 'text', text: prompt });
     body = JSON.stringify({
       model: 'gpt-4o',
-      max_tokens: 1024,
+      max_tokens: tokenLimit,
       messages: [{ role: 'user', content }],
     });
   }
@@ -4316,7 +4317,7 @@ async function handleBatchSuggest(msg) {
       if (emptyFields.length === 0) { succeeded++; lastCompletedIndex = i; continue; }
 
       const prompt = buildSuggestAllPrompt(emptyFields, payload);
-      const result = await callAi(provider || 'anthropic', apiKey, prompt, payload.screenshot);
+      const result = await callAi(provider || 'anthropic', apiKey, prompt, payload.screenshot, 2000);
       const parsed = parseSuggestAllResult(result, emptyFields);
 
       const ai = new Set(data.ai || []);
@@ -4436,7 +4437,7 @@ async function handleBatchSuggestAndPlace(msg) {
 
       if (emptyFields.length > 0) {
         var prompt = buildSuggestAllPrompt(emptyFields, payload);
-        var result = await callAi(provider || 'anthropic', apiKey, prompt, payload.screenshot);
+        var result = await callAi(provider || 'anthropic', apiKey, prompt, payload.screenshot, 2000);
         var parsed = parseSuggestAllResult(result, emptyFields);
 
         var ai = new Set(data.ai || []);
