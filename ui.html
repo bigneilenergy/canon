@@ -2199,6 +2199,7 @@ const state = {
   obAccent: '#F5A623',
   fieldGenerating: {},       // fieldKey -> bool
   fieldUserTyped: {},        // fieldKey -> bool (typed during generation)
+  isSuggestingAll: false,    // true while suggest-all is in flight — blocks form rebuild
   multiNodeIds: [],
   multiStepIdx: 0,
   multiSelectedCount: 0,
@@ -2613,6 +2614,7 @@ function handleInitData(payload) {
 
 // ── SELECTION handlers ────────────────────────────────────────────────────────
 function handleSelectionEmpty() {
+  if (state.isSuggestingAll) return; // Don't wipe form mid-suggestion
   state.currentFid = null;
   $('goto-annotation-btn').style.display = 'none';
   showMultiBatchOverlay(false);
@@ -2662,6 +2664,7 @@ function updateStatusChip(status) {
 }
 
 function handleSelectionData(payload) {
+  if (state.isSuggestingAll) return; // Don't rebuild form mid-suggestion
   showMultiBatchOverlay(false);
   if (!payload) { handleSelectionEmpty(); return; }
   state.currentComponent = payload;
@@ -2957,6 +2960,10 @@ function stopFieldSuggest(key) {
 // ── AI result handlers ────────────────────────────────────────────────────────
 function handleAiResult(field, value) {
   stopFieldSuggest(field);
+  // Clear suggest-all guard once all field spinners have resolved
+  if (state.isSuggestingAll && !Object.values(state.fieldGenerating).some(v => v)) {
+    state.isSuggestingAll = false;
+  }
   if (state.fieldUserTyped[field]) return; // user wins
   const ta = $('field-ta-' + field);
   const chip = $('ai-chip-' + field);
@@ -2981,6 +2988,7 @@ function handleAiNameResult(suggestedName) {
 }
 
 function handleAiError(code, message) {
+  state.isSuggestingAll = false; // Release guard — failed suggest must not lock the form
   // Stop any generating fields
   FIELDS.forEach(f => {
     if (state.fieldGenerating[f.key]) stopFieldSuggest(f.key);
@@ -4047,6 +4055,7 @@ function bindEvents() {
 
   // Footer buttons
   $('suggest-all-btn').addEventListener('click', () => {
+    state.isSuggestingAll = true;
     send('AI_SUGGEST_ALL');
     const hasFramework = state.settings && state.settings.framework && state.settings.framework !== 'none';
     FIELDS.filter(f => {
@@ -4282,6 +4291,7 @@ function bindEvents() {
       $('multi-batch-ring').style.strokeDashoffset = '251.3';
       $('multi-batch-status').textContent = 'Generating suggestions...';
     } else {
+      state.isSuggestingAll = true;
       send('AI_SUGGEST_ALL');
     }
   });
