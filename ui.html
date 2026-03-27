@@ -2704,6 +2704,8 @@ function handleSelectionData(payload) {
   if (variantNote) variantNote.style.display = 'none';
 
   // Fields
+  var _fieldScrollEl = $('annotate-scroll');
+  var _fieldSavedScroll = _fieldScrollEl ? _fieldScrollEl.scrollTop : 0;
   FIELDS.forEach(f => {
     // ── tok: auto-detected + user-editable ───────────────────────────────────
     // Populate with saved user tokens if present; fall back to auto-extracted;
@@ -2743,6 +2745,7 @@ function handleSelectionData(payload) {
     }
     updateCharCount(f.key, val);
   });
+  if (_fieldScrollEl) _fieldScrollEl.scrollTop = _fieldSavedScroll;
 
   // Slots visibility
   const hasSlots = payload.fields && payload.fields.sl;
@@ -2958,11 +2961,14 @@ function handleAiResult(field, value) {
   const ta = $('field-ta-' + field);
   const chip = $('ai-chip-' + field);
   if (!ta) return;
+  var scrollEl = $('annotate-scroll');
+  var savedScroll = scrollEl ? scrollEl.scrollTop : 0;
   ta.value = value;
   autoResize(ta);
   ta.classList.add('ai-populated');
   if (chip) chip.style.display = 'block';
   updateCharCount(field, value);
+  if (scrollEl) scrollEl.scrollTop = savedScroll;
   // Also blur-save it
   send('SAVE_FIELD', { field, value });
 }
