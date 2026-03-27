@@ -3772,7 +3772,7 @@ function buildHtmlDocSite(data) {
         'currentSlug=slug;' +
         'for(var ni3=0;ni3<navItems.length;ni3++){navItems[ni3].classList.toggle("active",navItems[ni3].getAttribute("data-page")===slug);}' +
         'applyFilters();' +
-        'if(slug!=="all"){var el=document.getElementById("page-"+slug);if(el)el.scrollIntoView({behavior:"smooth"});}' +
+        'if(slug!=="all"){var el=document.getElementById("page-"+slug);if(el){el.scrollIntoView();}}' +
       '});' +
     '}' +
     'if(searchInput){searchInput.addEventListener("input",applyFilters);}' +
