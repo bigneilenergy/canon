@@ -448,7 +448,6 @@ async function handleInit() {
     const hasBadgeNode = !!(settings.badge && settings.badge.nodeId);
     if (hasBadgeNode) {
       await removePreviewBadges();
-      await cleanupDuplicateBadges();
     }
     const { pendingRenames } = await syncSettings(settings);
     figma.ui.postMessage({ type: 'SYNC_COMPLETE', pendingRenames, synced: true, fromInit: true });
@@ -2485,6 +2484,9 @@ async function handlePlaceBadge(msg) {
 
 // Preview and Confirm are removed from the UX. These stubs prevent runtime errors
 // if stale messages arrive from an old UI session.
+// NOTE: If preview placement is ever re-enabled, write canonHasPreviewBadge='true' to
+// figma.root pluginData here whenever a preview badge frame is created, so that
+// removePreviewBadges() knows to run its findAll on the next open.
 async function handlePreviewBadge(msg) { /* no-op: preview removed */ }
 async function handleConfirmBadge()    { /* no-op: preview/confirm removed */ }
 
@@ -2540,11 +2542,19 @@ async function cleanupDuplicateBadges() {
 }
 
 async function removePreviewBadges() {
+  // Only run the expensive findAll if we have reason to believe a preview badge
+  // was left behind. canonHasPreviewBadge is written to 'true' when a preview badge
+  // is placed and cleared after cleanup. If the key is absent or empty, skip entirely.
+  var previewFlag = figma.root.getPluginData('canonHasPreviewBadge');
+  if (previewFlag !== 'true') return;
   try {
     const previews = figma.root.findAll(
       n => n.type === 'FRAME' && n.name === 'canon-badge' && n.getPluginData('canon-cover') === 'preview'
     );
     previews.forEach(n => { try { n.remove(); } catch (e) { /* ignore */ } });
+    // Clear the flag unconditionally — even if previews was empty, the flag should
+    // not trigger another findAll on the next open.
+    figma.root.setPluginData('canonHasPreviewBadge', '');
   } catch (e) { /* ignore */ }
 }
 
