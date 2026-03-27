@@ -984,13 +984,13 @@ async function handleAiSuggestAll() {
     { key: 'wntu',             label: 'When not to use',           limit: 300 },
     { key: 'vg',               label: 'Variant decision guide',    limit: 500 },
     { key: 'sl',               label: 'Slots',                     limit: 500 },
-    { key: 'a11y',             label: 'Accessibility notes',       limit: 400 },
-    { key: 'rel',              label: 'Related components',        limit: 200 },
-    { key: 'con',              label: 'Contribution notes',        limit: 400 },
     // designPrinciples only when a framework is set; evolutionNotes is never AI-suggested
     ...(settings.framework && settings.framework !== 'none'
       ? [{ key: 'designPrinciples', label: 'Design principles applied', limit: 400 }]
       : []),
+    { key: 'a11y',             label: 'Accessibility notes',       limit: 400 },
+    { key: 'rel',              label: 'Related components',        limit: 200 },
+    { key: 'con',              label: 'Contribution notes',        limit: 400 },
   ];
 
   // Only fill empty fields
@@ -4304,13 +4304,13 @@ async function handleBatchSuggest(msg) {
         { key: 'wntu',             label: 'When not to use',           limit: 300 },
         { key: 'vg',               label: 'Variant decision guide',    limit: 500 },
         { key: 'sl',               label: 'Slots',                     limit: 500 },
-        { key: 'a11y',             label: 'Accessibility notes',       limit: 400 },
-        { key: 'rel',              label: 'Related components',        limit: 200 },
-        { key: 'con',              label: 'Contribution notes',        limit: 400 },
         // designPrinciples only when a framework is set; evolutionNotes is never AI-suggested
         ...(batchSettings.framework && batchSettings.framework !== 'none'
           ? [{ key: 'designPrinciples', label: 'Design principles applied', limit: 400 }]
           : []),
+        { key: 'a11y',             label: 'Accessibility notes',       limit: 400 },
+        { key: 'rel',              label: 'Related components',        limit: 200 },
+        { key: 'con',              label: 'Contribution notes',        limit: 400 },
       ];
       const emptyFields = fields.filter(f => !data[f.key]);
       if (emptyFields.length === 0) { succeeded++; lastCompletedIndex = i; continue; }
@@ -4424,13 +4424,14 @@ async function handleBatchSuggestAndPlace(msg) {
         { key: 'wntu',            label: 'When not to use',        limit: 300 },
         { key: 'vg',              label: 'Variant decision guide', limit: 500 },
         { key: 'sl',              label: 'Slots',                  limit: 500 },
+        // designPrinciples only when a framework is set; evolutionNotes is never AI-suggested
+        ...(bSettings.framework && bSettings.framework !== 'none'
+          ? [{ key: 'designPrinciples', label: 'Design principles applied', limit: 400 }]
+          : []),
         { key: 'a11y',            label: 'Accessibility notes',    limit: 400 },
         { key: 'rel',             label: 'Related components',     limit: 200 },
         { key: 'con',             label: 'Contribution notes',     limit: 400 },
       ];
-      if (bSettings.framework && bSettings.framework !== 'none') {
-        fields.push({ key: 'designPrinciples', label: 'Design principles applied', limit: 400 });
-      }
       var emptyFields = fields.filter(function(f) { return !data[f.key]; });
 
       if (emptyFields.length > 0) {
