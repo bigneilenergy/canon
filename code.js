@@ -227,6 +227,38 @@ function badgeSyncSettingsMatch(settings) {
   );
 }
 
+// ── Coverage cache ─────────────────────────────────────────────────────────────
+// Stores { coverage, deprecated, total } on figma.root so redrawBadgeInPlace
+// can skip the expensive findAll traversals on every plugin open.
+function readCoverageCache() {
+  try { return JSON.parse(figma.root.getPluginData('canonCoverageCache')); } catch(e) { return null; }
+}
+function writeCoverageCache(coverage, deprecated, total) {
+  try {
+    figma.root.setPluginData('canonCoverageCache', JSON.stringify({ coverage, deprecated, total }));
+  } catch(e) { /* viewer seat — read-only */ }
+}
+// Single-pass computation: coverage %, deprecated count, and non-deprecated total
+// in one findAll traversal. Used by write sites instead of calling the two
+// separate *FromPluginData helpers (which each do their own findAll).
+async function _computeAllCoverageStats() {
+  var _all = [];
+  try { _all = figma.root.findAll(function(n) { return n.type === 'COMPONENT'; }); } catch (e) {}
+  var _total = 0, _documentedCount = 0, _deprecatedCount = 0;
+  for (var _i = 0; _i < _all.length; _i++) {
+    var _d = {};
+    try { var _r = _all[_i].getPluginData('canon'); _d = _r ? JSON.parse(_r) : {}; } catch (e) {}
+    if (_d.s === 'deprecated') { _deprecatedCount++; continue; }
+    _total++;
+    if (isDocumented(_d)) _documentedCount++;
+  }
+  return {
+    coverage:   _total > 0 ? Math.round((_documentedCount / _total) * 100) : 0,
+    deprecated: _deprecatedCount,
+    total:      _total,
+  };
+}
+
 // ── Has-documented flag ────────────────────────────────────────────────────────
 // O(1) read — avoids parsing all scan cache chunks on every plugin open.
 // Three values: 'true' = confirmed; 'false' = confirmed none; '' (missing) = unknown.
@@ -1307,8 +1339,11 @@ async function handlePlaceFrame() {
   }
   figma.ui.postMessage({ type: 'FRAME_PLACED', frameId: frame.id });
 
-  // Update badge if exists
+  // Update badge if exists, then refresh coverage cache so next open's redrawBadgeInPlace
+  // can skip the expensive findAll traversal.
   await refreshBadgeIfExists();
+  var _pfStats = await _computeAllCoverageStats();
+  writeCoverageCache(_pfStats.coverage, _pfStats.deprecated, _pfStats.total);
 }
 
 async function buildAnnotationFrame(master, settings) {
@@ -2166,6 +2201,9 @@ async function processCollectedComponents(components, settings) {
   const { pendingRenames } = await syncSettings(settings);
   figma.ui.postMessage({ type: 'SCAN_COMPLETE', payload: Object.assign({}, index, { pendingRenames }) });
   await syncPageBadges(settings);
+  // Update coverage cache before redraw so redrawBadgeInPlace uses fresh post-scan values.
+  var _pcStats = await _computeAllCoverageStats();
+  writeCoverageCache(_pcStats.coverage, _pcStats.deprecated, _pcStats.total);
   await redrawBadgeInPlace();
 }
 
@@ -2301,7 +2339,9 @@ async function performScan(force) {
   // Badge sync runs after SCAN_COMPLETE is posted
   await syncPageBadges(scanSettings);
 
-  // Trigger 3: rescan complete → redraw file-level badge with updated coverage.
+  // Trigger 3: rescan complete → update coverage cache, then redraw file-level badge.
+  var _scanStats = await _computeAllCoverageStats();
+  writeCoverageCache(_scanStats.coverage, _scanStats.deprecated, _scanStats.total);
   await redrawBadgeInPlace();
 }
 
@@ -3400,7 +3440,20 @@ async function redrawBadgeInPlace() {
   const newBadgeSize = computeBadgeSize(parentFrame);
 
   // Compare stored coverage + size — skip repaint only if both are unchanged.
-  const newCoverage = await computeCoverageFromPluginData();
+  // Read coverage and deprecated from cache (written by write sites after user actions).
+  // If cache is missing (first run after upgrade or Reset All), compute fresh and prime it.
+  var _covCache = readCoverageCache();
+  var newCoverage, deprecated;
+  if (_covCache !== null) {
+    newCoverage = _covCache.coverage;
+    deprecated  = _covCache.deprecated;
+  } else {
+    // Cache unprimed — compute once from scratch, write for all subsequent opens.
+    var _cs = await _computeAllCoverageStats();
+    newCoverage = _cs.coverage;
+    deprecated  = _cs.deprecated;
+    writeCoverageCache(_cs.coverage, _cs.deprecated, _cs.total);
+  }
   const storedCoverageStr = badge.getPluginData('canon-badge-coverage');
   const storedSizeStr     = badge.getPluginData('canon-badge-size');
   const storedCoverage = storedCoverageStr !== '' && storedCoverageStr !== null ? parseInt(storedCoverageStr, 10) : -1;
@@ -3410,7 +3463,6 @@ async function redrawBadgeInPlace() {
   if (storedCoverage === newCoverage && Math.abs(storedSize - newBadgeSize) < 0.5 && storedAccent === currentAccent) return;
 
   await loadCanonFonts();
-  const deprecated = await computeDeprecatedCountFromPluginData();
 
   // Resize badge frame and update corner radius in place — node ID never changes.
   badge.resize(newBadgeSize, newBadgeSize);
@@ -3817,6 +3869,10 @@ async function handleRemoveAnnotation(msg) {
       remainingScan.items.some(function(i) { return i.doc; });
     if (!anyRemaining) writeHasDocumented(false);
   }
+
+  // Refresh coverage cache so next open's redrawBadgeInPlace can skip findAll.
+  var _raStats = await _computeAllCoverageStats();
+  writeCoverageCache(_raStats.coverage, _raStats.deprecated, _raStats.total);
 }
 
 async function runMigration(newLoc) {
@@ -4181,6 +4237,7 @@ async function handleResetAll() {
   figma.root.setPluginData('canonLastSyncSettings', '');
   figma.root.setPluginData('canonLastBadgeSync', '');
   figma.root.setPluginData('canonHasDocumented', '');
+  writeCoverageCache(0, 0, 0); // Reset to zero — all components and annotations removed
   var knownChunks = 0;
   var rawMeta = figma.root.getPluginData('canonScanMeta');
   if (rawMeta) {
@@ -4463,6 +4520,10 @@ async function handleBatchSuggestAndPlace(msg) {
 
   figma.commitUndo();
   figma.ui.postMessage({ type: 'BATCH_COMPLETE' });
+
+  // Update coverage cache unconditionally — badge may be placed after this batch.
+  var _bspStats = await _computeAllCoverageStats();
+  writeCoverageCache(_bspStats.coverage, _bspStats.deprecated, _bspStats.total);
 
   const hasBadgeForPlace = !!(batchSettings.badge && batchSettings.badge.nodeId);
   if (hasBadgeForPlace) {
