@@ -997,18 +997,25 @@ async function handleAiSuggestAll() {
   const emptyFields = fields.filter(f => !data[f.key]);
   if (emptyFields.length === 0) return;
 
-  const prompt = buildSuggestAllPrompt(emptyFields, payload);
-
   try {
-    const result = await callAi(provider || 'anthropic', apiKey, prompt, payload.screenshot, 2000);
-    const parsed = parseSuggestAllResult(result, emptyFields);
+    // Fire all field requests in parallel
+    const results = await Promise.all(
+      emptyFields.map(function(f) {
+        var fieldPrompt = buildFieldPrompt(f.key, f.label, payload, f.limit);
+        return callAi(provider || 'anthropic', apiKey, fieldPrompt, payload.screenshot)
+          .then(function(result) { return { key: f.key, value: result }; })
+          .catch(function() { return { key: f.key, value: '' }; });
+      })
+    );
 
+    // Post results in order
     const ai = new Set(data.ai || []);
     const updates = {};
     for (var oi = 0; oi < emptyFields.length; oi++) {
       var f = emptyFields[oi];
-      if (!parsed[f.key]) continue;
-      var truncated = truncateToLimit(parsed[f.key], f.limit);
+      var res = results[oi];
+      if (!res || !res.value) continue;
+      var truncated = truncateToLimit(res.value, f.limit);
       updates[f.key] = truncated;
       ai.add(f.key);
       figma.ui.postMessage({ type: 'AI_RESULT', field: f.key, value: truncated });
