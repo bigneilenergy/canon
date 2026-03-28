@@ -2134,6 +2134,7 @@ html, body {
           <button class="btn btn-secondary btn-sm" id="export-json-btn" style="flex:1">Export JSON</button>
           <button class="btn btn-secondary btn-sm" id="export-html-btn" style="flex:1">Export HTML</button>
         </div>
+        <button class="btn btn-secondary btn-sm" id="export-agent-btn" style="width:100%;margin-top:6px;height:28px;">Export for AI (CLAUDE.md + AGENTS.md)</button>
         <div id="export-empty-msg" style="display:none;margin-top:8px;font-size:10px;opacity:0.6">No documented components found. Document at least one component before exporting.</div>
       </div>
 
@@ -3534,9 +3535,11 @@ function restoreExportBtns() {
   $('export-md-btn').disabled = false;
   $('export-json-btn').disabled = false;
   $('export-html-btn').disabled = false;
+  $('export-agent-btn').disabled = false;
   $('export-md-btn').textContent = 'Export Markdown';
   $('export-json-btn').textContent = 'Export JSON';
   $('export-html-btn').textContent = 'Export HTML';
+  $('export-agent-btn').textContent = 'Export for AI (CLAUDE.md + AGENTS.md)';
 }
 
 function handleExportData(msg) {
@@ -3562,6 +3565,19 @@ function handleExportData(msg) {
     a.download = msg.filename;
     a.click();
     URL.revokeObjectURL(url);
+  } else if (msg.format === 'agent') {
+    var agentFiles = [
+      { name: 'CLAUDE.md', content: msg.content },
+      { name: 'AGENTS.md', content: msg.content }
+    ];
+    var agentZipBytes = createZip(agentFiles);
+    var agentBlob = new Blob([agentZipBytes], { type: 'application/zip' });
+    var agentUrl = URL.createObjectURL(agentBlob);
+    var agentA = document.createElement('a');
+    agentA.href = agentUrl;
+    agentA.download = msg.zipName;
+    agentA.click();
+    URL.revokeObjectURL(agentUrl);
   } else {
     // JSON: single file download.
     const blob = new Blob([msg.content], { type: 'application/json' });
@@ -4459,6 +4475,14 @@ function bindEvents() {
     $('export-html-btn').disabled = true;
     $('export-html-btn').textContent = 'Exporting\u2026';
     send('EXPORT', { format: 'html' });
+  });
+  $('export-agent-btn').addEventListener('click', function() {
+    $('export-agent-btn').disabled = true;
+    $('export-md-btn').disabled = true;
+    $('export-json-btn').disabled = true;
+    $('export-html-btn').disabled = true;
+    $('export-agent-btn').textContent = 'Exporting\u2026';
+    send('EXPORT', { format: 'agent' });
   });
 
   // Revisit onboarding

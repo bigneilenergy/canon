@@ -3546,9 +3546,6 @@ async function handleExport(msg) {
     if (isDocumented(data)) documented.push({ node, data });
   }
 
-  // TEMP QA: log first 500 chars of agent export to plugin console
-  try { var _agentPreview = buildAgentExport(); console.log('[canon] buildAgentExport preview:\n' + _agentPreview.substring(0, 500)); } catch (e) { console.log('[canon] buildAgentExport error:', e); }
-
   if (documented.length === 0) {
     figma.ui.postMessage({ type: 'EXPORT_EMPTY' });
     return;
@@ -3631,6 +3628,19 @@ async function handleExport(msg) {
         foundations: htmlFoundations,
       },
       filename: 'canon-docs-' + dateStr + '.html',
+    });
+  } else if (format === 'agent') {
+    var agentContent = buildAgentExport();
+    if (!agentContent) {
+      figma.ui.postMessage({ type: 'EXPORT_EMPTY' });
+      return;
+    }
+    var agentDateStr = new Date().toISOString().substring(0, 10);
+    figma.ui.postMessage({
+      type: 'EXPORT_DATA',
+      format: 'agent',
+      content: agentContent,
+      zipName: 'canon-agent-export-' + agentDateStr + '.zip',
     });
   } else {
     // Markdown: one file per component, bundled as a zip by the UI.
