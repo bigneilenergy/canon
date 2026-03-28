@@ -3527,6 +3527,12 @@ function markdownFilename(node) {
 
 async function handleExport(msg) {
   const format = msg.format;
+
+  if (!readHasDocumented()) {
+    figma.ui.postMessage({ type: 'EXPORT_EMPTY' });
+    return;
+  }
+
   const settings = readSettings();
 
   // Find every COMPONENT node in the file — reads pluginData directly, never annotation frames.
@@ -3630,6 +3636,10 @@ async function handleExport(msg) {
       filename: 'canon-docs-' + dateStr + '.html',
     });
   } else if (format === 'agent') {
+    if (documented.length === 0) {
+      figma.ui.postMessage({ type: 'EXPORT_EMPTY' });
+      return;
+    }
     var agentContent = buildAgentExport();
     if (!agentContent) {
       figma.ui.postMessage({ type: 'EXPORT_EMPTY' });
