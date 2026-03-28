@@ -1347,11 +1347,20 @@ async function handlePlaceFrame() {
   }
   figma.ui.postMessage({ type: 'FRAME_PLACED', frameId: frame.id });
 
-  // Update badge if exists, then refresh coverage cache so next open's redrawBadgeInPlace
-  // can skip the expensive findAll traversal.
+  // Update badge if exists, then update coverage cache incrementally — no findAll needed.
   await refreshBadgeIfExists();
-  var _pfStats = await _computeAllCoverageStats();
-  writeCoverageCache(_pfStats.coverage, _pfStats.deprecated, _pfStats.total);
+  var _pfCache = readCoverageCache();
+  if (_pfCache && _pfCache.total > 0) {
+    // Derive documented count from stored percentage, then increment by 1 for this placement.
+    var _pfPrevDoc = Math.round((_pfCache.coverage / 100) * _pfCache.total);
+    var _pfNewDoc  = Math.min(_pfCache.total, _pfPrevDoc + 1);
+    var _pfNewCov  = Math.round((_pfNewDoc / _pfCache.total) * 100);
+    writeCoverageCache(_pfNewCov, _pfCache.deprecated || 0, _pfCache.total);
+  } else {
+    // No cache yet — fall back to full recompute once to prime it.
+    var _pfStats = await _computeAllCoverageStats();
+    writeCoverageCache(_pfStats.coverage, _pfStats.deprecated, _pfStats.total);
+  }
 }
 
 async function buildAnnotationFrame(master, settings) {
@@ -3878,9 +3887,18 @@ async function handleRemoveAnnotation(msg) {
     if (!anyRemaining) writeHasDocumented(false);
   }
 
-  // Refresh coverage cache so next open's redrawBadgeInPlace can skip findAll.
-  var _raStats = await _computeAllCoverageStats();
-  writeCoverageCache(_raStats.coverage, _raStats.deprecated, _raStats.total);
+  // Update coverage cache incrementally — decrement by 1, no findAll needed.
+  var _raCache = readCoverageCache();
+  if (_raCache && _raCache.total > 0) {
+    var _raPrevDoc = Math.round((_raCache.coverage / 100) * _raCache.total);
+    var _raNewDoc  = Math.max(0, _raPrevDoc - 1);
+    var _raNewCov  = Math.round((_raNewDoc / _raCache.total) * 100);
+    writeCoverageCache(_raNewCov, _raCache.deprecated || 0, _raCache.total);
+  } else {
+    // No cache yet — fall back to full recompute once to prime it.
+    var _raStats = await _computeAllCoverageStats();
+    writeCoverageCache(_raStats.coverage, _raStats.deprecated, _raStats.total);
+  }
 }
 
 async function runMigration(newLoc) {
