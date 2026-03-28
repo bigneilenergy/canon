@@ -2130,11 +2130,11 @@ html, body {
       <div class="settings-section">
         <div class="settings-section-title">Export</div>
         <div class="export-btns">
-          <button class="btn btn-secondary btn-sm" id="export-md-btn" style="flex:1">Export Markdown</button>
-          <button class="btn btn-secondary btn-sm" id="export-json-btn" style="flex:1">Export JSON</button>
-          <button class="btn btn-secondary btn-sm" id="export-html-btn" style="flex:1">Export HTML</button>
+          <button class="btn btn-secondary btn-sm" id="export-md-btn" style="flex:1;height:32px;">Markdown</button>
+          <button class="btn btn-secondary btn-sm" id="export-json-btn" style="flex:1;height:32px;">JSON</button>
+          <button class="btn btn-secondary btn-sm" id="export-html-btn" style="flex:1;height:32px;">HTML</button>
         </div>
-        <button class="btn btn-secondary btn-sm" id="export-agent-btn" style="width:100%;margin-top:6px;height:28px;">Export for AI (CLAUDE.md + AGENTS.md)</button>
+        <button class="btn btn-secondary btn-sm" id="export-agent-btn" style="width:100%;margin-top:6px;height:32px;">For AI (CLAUDE.md + AGENTS.md)</button>
         <div id="export-empty-msg" style="display:none;margin-top:8px;font-size:10px;opacity:0.6">No documented components found. Document at least one component before exporting.</div>
       </div>
 
@@ -3536,10 +3536,10 @@ function restoreExportBtns() {
   $('export-json-btn').disabled = false;
   $('export-html-btn').disabled = false;
   $('export-agent-btn').disabled = false;
-  $('export-md-btn').textContent = 'Export Markdown';
-  $('export-json-btn').textContent = 'Export JSON';
-  $('export-html-btn').textContent = 'Export HTML';
-  $('export-agent-btn').textContent = 'Export for AI (CLAUDE.md + AGENTS.md)';
+  $('export-md-btn').textContent = 'Markdown';
+  $('export-json-btn').textContent = 'JSON';
+  $('export-html-btn').textContent = 'HTML';
+  $('export-agent-btn').textContent = 'For AI (CLAUDE.md + AGENTS.md)';
 }
 
 function handleExportData(msg) {
