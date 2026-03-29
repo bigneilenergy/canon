@@ -3617,7 +3617,7 @@ function handleFramePlaced(frameId) {
 
   // Incrementally update scan cache so Library tab reflects placement immediately
   if (state.scanData && state.scanData.items && state.currentComponent) {
-    var placedId = state.currentComponent.id;
+    var placedId = state.currentComponent.nodeId;
     for (var i = 0; i < state.scanData.items.length; i++) {
       if (state.scanData.items[i].id === placedId) {
         state.scanData.items[i].doc = true;
