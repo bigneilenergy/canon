@@ -36,6 +36,8 @@ html, body {
   width: var(--panel);
   height: 640px;
   overflow: hidden;
+  border-radius: 8px;
+  background: #141414;
   background: var(--bg);
   color: var(--text);
   font-family: Inter, system-ui, sans-serif;
@@ -714,6 +716,9 @@ html, body {
   margin-bottom: 12px;
 }
 .lib-metrics-section-label {
+  display: flex;
+  align-items: center;
+  gap: 4px;
   font-size: 9px;
   font-weight: 600;
   color: var(--text-sub);
@@ -809,6 +814,61 @@ html, body {
   text-transform: uppercase;
   letter-spacing: 0.05em;
   text-align: center;
+}
+
+/* ── Tooltip ────────────────────────────────────────────────────────────────── */
+.has-tooltip {
+  position: relative;
+  cursor: default;
+}
+.has-tooltip::after {
+  content: attr(data-tooltip);
+  position: absolute;
+  bottom: calc(100% + 6px);
+  left: 50%;
+  transform: translateX(-50%);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 6px 8px;
+  font-size: 10px;
+  color: var(--text);
+  line-height: 1.5;
+  white-space: pre-line;
+  width: max-content;
+  max-width: 160px;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.15s;
+  z-index: 50;
+  text-align: left;
+}
+.has-tooltip:hover::after {
+  opacity: 1;
+}
+.has-tooltip.tooltip-left::after {
+  left: 0;
+  transform: none;
+}
+.has-tooltip.tooltip-right::after {
+  left: auto;
+  right: 0;
+  transform: none;
+}
+/* Info icon sits at the top of the metrics body — tooltip appears below to avoid overflow clip */
+.metrics-info-icon.has-tooltip::after {
+  bottom: auto;
+  top: calc(100% + 6px);
+}
+.metrics-info-icon {
+  font-size: 9px;
+  color: var(--text-sub);
+  opacity: 0.5;
+  cursor: default;
+  line-height: 1;
+}
+.metrics-info-icon:hover {
+  opacity: 1;
 }
 
 /* ── Library first-use state ────────────────────────────────────────────────── */
@@ -1410,6 +1470,7 @@ html, body {
   z-index: 100;
   display: flex;
   flex-direction: column;
+  border-radius: var(--radius);
   overflow: hidden;
 }
 .ob-body {
@@ -1496,6 +1557,7 @@ html, body {
   padding: 14px 20px;
   border-top: 1px solid var(--border);
   flex-shrink: 0;
+  background: var(--bg);
 }
 .ob-custom-pattern-input {
   width: 100%;
@@ -1855,7 +1917,10 @@ html, body {
             <div id="lib-metrics-body">
               <!-- Coverage + inventory -->
               <div class="lib-metrics-coverage">
-                <div class="lib-metrics-section-label">Coverage</div>
+                <div class="lib-metrics-section-label">
+                  Coverage
+                  <span class="metrics-info-icon has-tooltip tooltip-left" data-tooltip="Percentage of non-deprecated components with at least one documented field.">ⓘ</span>
+                </div>
                 <div class="lib-metrics-coverage-row">
                   <div class="lib-metrics-big-number">
                     <span id="metrics-cov-pct" class="lib-metrics-pct accent">0</span><span class="lib-metrics-pct-symbol">%</span>
@@ -2219,6 +2284,7 @@ const state = {
   loadScreenActive: false,
   loadScreenStart: 0,
   scanAnimFrame: null,
+  placedSinceLastScan: false,  // true after a placement, cleared when Library tab re-renders
 };
 
 // ── SVG icon strings ─────────────────────────────────────────────────────────
@@ -2279,7 +2345,11 @@ function showLoadScreen() {
     const revealedEl  = $('cls-revealed');
     const scanLine    = $('cls-scan-line');
     const scanTrail   = $('cls-scan-trail');
-    const frameHeight = screen.offsetHeight || 450;
+    const frameHeight  = screen.offsetHeight || 450;
+    const wordmarkEl   = revealedEl.parentElement;
+    const wordmarkTop  = wordmarkEl.offsetTop;
+    const wordmarkHeight = wordmarkEl.offsetHeight;
+    const wordmarkBottom = wordmarkTop + wordmarkHeight;
     const duration    = 1900;
     const startTime   = performance.now();
 
@@ -2294,7 +2364,13 @@ function showLoadScreen() {
 
       scanLine.style.top  = y + 'px';
       scanTrail.style.top = (y - 20) + 'px';
-      revealedEl.style.clipPath = 'inset(0 0 ' + ((1 - progress) * 100) + '% 0)';
+
+      var revealProgress = 0;
+      if (y >= wordmarkTop && wordmarkHeight > 0) {
+        revealProgress = Math.min(1, (y - wordmarkTop) / wordmarkHeight);
+      }
+      var clipBottom = (1 - revealProgress) * 100;
+      revealedEl.style.clipPath = 'inset(0 0 ' + clipBottom + '% 0)';
 
       if (raw < 1) {
         state.scanAnimFrame = requestAnimationFrame(frame);
@@ -3025,6 +3101,21 @@ function handleRenameConfirmed(newName) {
   $('name-suggest-row').style.display = 'none';
 }
 
+// ── Utility helpers ───────────────────────────────────────────────────────────
+function formatElapsed(ms) {
+  var totalMins = Math.floor(ms / 60000);
+  if (totalMins < 1) return 'just now';
+  if (totalMins < 60) return totalMins + 'm ago';
+  var days  = Math.floor(totalMins / 1440);
+  var hours = Math.floor((totalMins % 1440) / 60);
+  var mins  = totalMins % 60;
+  var parts = [];
+  if (days > 0)  parts.push(days  + 'd');
+  if (hours > 0) parts.push(hours + 'h');
+  if (mins > 0)  parts.push(mins  + 'm');
+  return parts.join(' ') + ' ago';
+}
+
 // ── Library handlers ──────────────────────────────────────────────────────────
 function handleScanProgress(found, total) {
   $('lib-first-use').style.display = 'none';
@@ -3119,13 +3210,24 @@ function updateMetrics(documented, total) {
   const colsEl = $('lib-metrics-columns');
   const buildCols = colsEl.children.length === 0;
 
+  const tooltips = {
+    desc:      'Description\nComponents with a description filled in.',
+    usage:     'Usage\nComponents with when to use and when not to use guidance.',
+    props:     'Variant guide\nComponents with variant decision guidance.',
+    anatomy:   'Anatomy\nComponents with anatomy or slot documentation.',
+    code:      'Code\nComponents with code documentation.',
+    rationale: 'Rationale\nComponents with a design rationale.',
+  };
+
   FIELDS.forEach(function(f, idx) {
     const pct = pcts[idx];
     const litCount = Math.round(pct / 100 * 5);
 
     if (buildCols) {
       const colEl = document.createElement('div');
-      colEl.className = 'lib-metrics-col';
+      var posClass = idx <= 1 ? ' tooltip-left' : idx >= 4 ? ' tooltip-right' : '';
+      colEl.className = 'lib-metrics-col has-tooltip' + posClass;
+      colEl.setAttribute('data-tooltip', tooltips[f.key] || '');
 
       const tilesEl = document.createElement('div');
       tilesEl.className = 'lib-metrics-tiles';
@@ -3211,8 +3313,9 @@ function renderLibraryResults() {
 
   // Last scan time
   if (data.ts) {
-    const elapsed = Math.round((Date.now() - data.ts) / 60000);
-    $('lib-last-scan').textContent = elapsed < 1 ? 'Last scanned just now' : 'Last scanned ' + elapsed + ' min ago';
+    var elapsedMs  = Date.now() - data.ts;
+    var elapsedStr = formatElapsed(elapsedMs);
+    $('lib-last-scan').textContent = elapsedStr === 'just now' ? 'Last scanned just now' : 'Last scanned ' + elapsedStr;
   }
 
   const items = data.items || [];
@@ -3511,6 +3614,18 @@ function handleFramePlaced(frameId) {
   state.currentFid = frameId;
   $('goto-annotation-btn').style.display = '';
   showToast('Annotation placed on canvas', 'ok');
+
+  // Incrementally update scan cache so Library tab reflects placement immediately
+  if (state.scanData && state.scanData.items && state.currentComponent) {
+    var placedId = state.currentComponent.id;
+    for (var i = 0; i < state.scanData.items.length; i++) {
+      if (state.scanData.items[i].id === placedId) {
+        state.scanData.items[i].doc = true;
+        state.placedSinceLastScan = true;
+        break;
+      }
+    }
+  }
 }
 
 // ── Convention validation ─────────────────────────────────────────────────────
@@ -4646,6 +4761,10 @@ function switchTab(name) {
   document.querySelectorAll('.tab').forEach(t => t.classList.toggle('active', t.dataset.tab === name));
   document.querySelectorAll('.tab-panel').forEach(p => p.classList.toggle('active', p.id === name + '-tab'));
   if (name === 'foundations') loadFoundations();
+  if (name === 'library' && state.placedSinceLastScan && state.scanData) {
+    state.placedSinceLastScan = false;
+    renderLibraryResults();
+  }
 }
 
 // ── Foundations tab ──────────────────────────────────────────────────────────
