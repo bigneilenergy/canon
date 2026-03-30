@@ -1806,17 +1806,92 @@ function placeFrameAdjacent(frame, ref) {
 // Repositions all section containers on a page horizontally with 64px gaps.
 // Must be called after any section is created or any frame is moved into a section.
 function arrangeSectionsHorizontally(page) {
-  // Same-page sections are positioned individually by placeFrameAdjacent.
-  // Only arrange sections horizontally on the dedicated _canon page.
   if (page.name !== '_canon') return;
-  const sections = page.children.filter(
-    n => n.type === 'FRAME' && n.getPluginData('canon-section') === 'true'
-  );
-  let xOffset = 0;
-  for (const section of sections) {
-    section.x = xOffset;
-    section.y = 0;
-    xOffset += section.width + 64;
+
+  // Collect all section containers
+  var allSections = [];
+  for (var ci = 0; ci < page.children.length; ci++) {
+    var child = page.children[ci];
+    if (child.type === 'FRAME' && child.getPluginData('canon-section') === 'true') {
+      allSections.push(child);
+    }
+  }
+
+  // Remove any existing page label text nodes from previous runs
+  // (identified by pluginData 'canon-page-label' = 'true')
+  // Must happen before the allSections.length === 0 early return so stale labels
+  // are always cleaned up, even if all sections were subsequently deleted.
+  var existingLabels = [];
+  for (var li = 0; li < page.children.length; li++) {
+    if (page.children[li].type === 'TEXT' &&
+        page.children[li].getPluginData('canon-page-label') === 'true') {
+      existingLabels.push(page.children[li]);
+    }
+  }
+  for (var eli = 0; eli < existingLabels.length; eli++) {
+    try { existingLabels[eli].remove(); } catch (e) {}
+  }
+
+  if (allSections.length === 0) return;
+
+  // Group sections by source page name (canon-section-page pluginData)
+  // Preserve insertion order — use an array of { pageName, sections[] }
+  // Use Object.create(null) to avoid Object.prototype key collisions
+  // (e.g. a page named 'constructor' would corrupt a plain {} index)
+  var groups = [];
+  var groupIndex = Object.create(null);
+  for (var si = 0; si < allSections.length; si++) {
+    var s = allSections[si];
+    var pgName = s.getPluginData('canon-section-page') || 'Unknown';
+    if (groupIndex[pgName] === undefined) {
+      groupIndex[pgName] = groups.length;
+      groups.push({ pageName: pgName, sections: [] });
+    }
+    groups[groupIndex[pgName]].sections.push(s);
+  }
+
+  // Position groups vertically, sections within each group horizontally
+  var GROUP_GAP = 120;   // vertical gap between page groups
+  var SECTION_GAP = 64;  // horizontal gap between sections within a group
+  var LABEL_MARGIN = 16; // gap between page label and first section row
+  var yOffset = 0;
+
+  for (var gi = 0; gi < groups.length; gi++) {
+    var group = groups[gi];
+
+    // Create page name label above the group
+    var pageLabel = figma.createText();
+    pageLabel.fontName = { family: 'Inter', style: 'Medium' };
+    pageLabel.fontSize = 13;
+    pageLabel.fills = [{ type: 'SOLID', color: { r: 1, g: 1, b: 1 } }];
+    pageLabel.opacity = 0.25;
+    pageLabel.letterSpacing = { value: 0.5, unit: 'PIXELS' };
+    pageLabel.characters = group.pageName.toUpperCase();
+    pageLabel.textAutoResize = 'WIDTH_AND_HEIGHT';
+    pageLabel.setPluginData('canon-page-label', 'true');
+    pageLabel.locked = true;
+    pageLabel.x = 0;
+    pageLabel.y = yOffset;
+    yOffset += pageLabel.height + LABEL_MARGIN;
+
+    // Position sections horizontally within this group
+    var xOffset = 0;
+    for (var sgi = 0; sgi < group.sections.length; sgi++) {
+      var sec = group.sections[sgi];
+      sec.x = xOffset;
+      sec.y = yOffset;
+      xOffset += sec.width + SECTION_GAP;
+    }
+
+    // Find the tallest section in this group to know where next group starts
+    var maxHeight = 0;
+    for (var mhi = 0; mhi < group.sections.length; mhi++) {
+      if (group.sections[mhi].height > maxHeight) {
+        maxHeight = group.sections[mhi].height;
+      }
+    }
+
+    yOffset += maxHeight + GROUP_GAP;
   }
 }
 
