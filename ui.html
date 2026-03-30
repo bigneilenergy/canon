@@ -2501,6 +2501,7 @@ window.onmessage = (event) => {
     case 'ANNOTATION_NOT_FOUND':
       showToast('Annotation frame not found — it may have been deleted', 'warn');
       state.currentFid = null;
+      updatePlaceFrameBtn();
       $('goto-annotation-btn').style.display = 'none';
       break;
     case 'PLACE_ERROR':         showToast(msg.error || 'Failed to place frame.', 'error'); break;
@@ -2695,6 +2696,7 @@ function handleInitData(payload) {
 function handleSelectionEmpty() {
   if (state.isSuggestingAll) return; // Don't wipe form mid-suggestion
   state.currentFid = null;
+  updatePlaceFrameBtn();
   $('goto-annotation-btn').style.display = 'none';
   showMultiBatchOverlay(false);
   showAnnotateState('empty');
@@ -2703,6 +2705,7 @@ function handleSelectionEmpty() {
 
 function handleSelectionMultiple(count, ids) {
   state.currentFid = null;
+  updatePlaceFrameBtn();
   $('goto-annotation-btn').style.display = 'none';
   state.multiNodeIds = ids || [];
   state.multiSelectedCount = count;
@@ -2754,6 +2757,7 @@ function handleSelectionData(payload) {
     if (!allowExternal) {
       // Opt-in off — fully blocked state, no annotation UI shown
       state.currentFid = null;
+      updatePlaceFrameBtn();
       $('goto-annotation-btn').style.display = 'none';
       showAnnotateState('external');
       setAnnotateFooterEnabled(false);
@@ -2841,6 +2845,7 @@ function handleSelectionData(payload) {
   setAnnotateFooterEnabled(!state.isViewer);
 
   state.currentFid = payload.fid || null;
+  updatePlaceFrameBtn();
   $('goto-annotation-btn').style.display = state.currentFid ? '' : 'none';
 }
 
@@ -2871,6 +2876,12 @@ function showAnnotateState(which) {
 function setAnnotateFooterEnabled(on) {
   $('suggest-all-btn').disabled = !on;
   $('place-frame-btn').disabled = !on;
+}
+
+function updatePlaceFrameBtn() {
+  var btn = $('place-frame-btn');
+  if (!btn) return;
+  btn.textContent = state.currentFid ? 'Update' : 'Place on canvas';
 }
 
 // ── Doc fields rendering ──────────────────────────────────────────────────────
@@ -3614,6 +3625,7 @@ function clearPartialState() {
 
 function handleFramePlaced(frameId) {
   state.currentFid = frameId;
+  updatePlaceFrameBtn();
   $('goto-annotation-btn').style.display = '';
   showToast('Annotation placed on canvas', 'ok');
 

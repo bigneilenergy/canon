@@ -1291,13 +1291,6 @@ async function handlePlaceFrame() {
       writeLastBadgeSyncSettings(settings);
     }
     await refreshBadgeIfExists();
-    // Zoom to both reference node and annotation frame in adjacent mode so the user
-    // can see the relationship; in page mode only the frame is on the current page.
-    if (settings.loc === 'page') {
-      figma.viewport.scrollAndZoomIntoView([existingFrame]);
-    } else {
-      figma.viewport.scrollAndZoomIntoView([placementRef, existingFrame]);
-    }
     figma.ui.postMessage({ type: 'FRAME_PLACED', frameId: existingFrame.id });
     return;
   }
