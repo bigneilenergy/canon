@@ -2286,6 +2286,7 @@ const state = {
   scanAnimFrame: null,
   placedSinceLastScan: false,        // true after a placement, cleared when Library tab re-renders
   needsRescanAfterPlacement: false,  // true when placed component wasn't in scan cache
+  pendingPlacementId: null,          // nodeId of component being placed, set on Place click
 };
 
 // ── SVG icon strings ─────────────────────────────────────────────────────────
@@ -3616,9 +3617,10 @@ function handleFramePlaced(frameId) {
   $('goto-annotation-btn').style.display = '';
   showToast('Annotation placed on canvas', 'ok');
 
-  // Incrementally update scan cache so Library tab reflects placement immediately
-  if (state.scanData && state.scanData.items && state.currentComponent) {
-    var placedId = state.currentComponent.nodeId;
+  var placedId = state.pendingPlacementId;
+  state.pendingPlacementId = null;
+
+  if (state.scanData && state.scanData.items && placedId) {
     var found = false;
     for (var i = 0; i < state.scanData.items.length; i++) {
       if (state.scanData.items[i].id === placedId) {
@@ -4204,7 +4206,12 @@ function bindEvents() {
       return true;
     }).forEach(f => startFieldSuggest(f.key, false));
   });
-  $('place-frame-btn').addEventListener('click', () => send('PLACE_FRAME'));
+  $('place-frame-btn').addEventListener('click', () => {
+    if (state.currentComponent && state.currentComponent.nodeId) {
+      state.pendingPlacementId = state.currentComponent.nodeId;
+    }
+    send('PLACE_FRAME');
+  });
   $('goto-annotation-btn').innerHTML = ICONS.arrowUpRight;
   $('goto-annotation-btn').addEventListener('click', function() {
     if (state.currentFid) {
