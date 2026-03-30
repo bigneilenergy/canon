@@ -1822,7 +1822,7 @@ function arrangeSectionsHorizontally(page) {
 
 // Finds an existing section container on page by sectionName, or creates one.
 // Caller must have fonts loaded before calling (uses Inter Medium for label text).
-async function findOrCreateSectionContainer(page, sectionName) {
+async function findOrCreateSectionContainer(page, sectionName, sourcePageName) {
   // Search existing children first — avoids duplicate sections
   for (const child of page.children) {
     if (child.type === 'FRAME' &&
@@ -1851,6 +1851,7 @@ async function findOrCreateSectionContainer(page, sectionName) {
   section.cornerRadius = 12;
   section.setPluginData('canon-section', 'true');
   section.setPluginData('canon-section-key', sectionName);
+  section.setPluginData('canon-section-page', sourcePageName || '');
 
   // Section label — white at 40% opacity, small regular weight, all-caps with slight tracking
   const label = figma.createText();
@@ -1872,25 +1873,37 @@ async function findOrCreateSectionContainer(page, sectionName) {
   return section;
 }
 
-// Returns the HORIZONTAL annotation row frame inside a section container,
-// creating it if it doesn't exist yet. Annotation frames are appended to this
+// Returns the HORIZONTAL annotation row frame inside a section container that
+// has room for more frames (fewer than 8 direct FRAME children). If the last
+// row is full, a new row is created. Annotation frames are appended to this
 // row (not directly to the section) so they sit side by side horizontally.
-function getOrCreateSectionRow(section) {
-  for (const child of section.children) {
-    if (child.type === 'FRAME' && child.name === 'canon-row') return child;
+function getAvailableSectionRow(section) {
+  // Find the last existing canon-row
+  var lastRow = null;
+  for (var ci = 0; ci < section.children.length; ci++) {
+    if (section.children[ci].type === 'FRAME' && section.children[ci].name === 'canon-row') {
+      lastRow = section.children[ci];
+    }
   }
-  const row = figma.createFrame();
+  // If last row has fewer than 8 frames, use it
+  if (lastRow) {
+    var frameCount = 0;
+    for (var fi = 0; fi < lastRow.children.length; fi++) {
+      if (lastRow.children[fi].type === 'FRAME') frameCount++;
+    }
+    if (frameCount < 8) return lastRow;
+  }
+  // Create a new row
+  var row = figma.createFrame();
   row.name = 'canon-row';
   row.layoutMode = 'HORIZONTAL';
   row.primaryAxisSizingMode = 'AUTO';
   row.counterAxisSizingMode = 'AUTO';
-  row.counterAxisAlignItems = 'MIN'; // top-align frames of differing heights
+  row.counterAxisAlignItems = 'MIN';
   row.itemSpacing = 32;
   row.clipsContent = false;
   row.fills = [];
   section.appendChild(row);
-  // Both axes HUG — row expands rightward as frames are added, and the VERTICAL
-  // section container expands downward to fit the row's natural height.
   try { row.layoutSizingHorizontal = 'HUG'; } catch (e) {}
   try { row.layoutSizingVertical = 'HUG'; } catch (e) {}
   try { row.expanded = false; } catch (e) {}
@@ -1916,7 +1929,7 @@ async function placeFrameInSection(frame, master, settings, forceReposition) {
     if (!targetPage) return;
     const ref = resolvePlacementRef(master);
     const sectionName = deriveSectionName(master);
-    const section = await findOrCreateSectionContainer(targetPage, sectionName);
+    const section = await findOrCreateSectionContainer(targetPage, sectionName, targetPage.name);
     // Position the section only on initial creation. Detect a new section by the
     // absence of a canon-row child — findOrCreateSectionContainer only adds a text
     // label when creating, never a row. Do not reposition existing sections: the
@@ -1926,11 +1939,13 @@ async function placeFrameInSection(frame, master, settings, forceReposition) {
     if (!hasRow || forceReposition) {
       placeFrameAdjacent(section, ref);
     }
-    getOrCreateSectionRow(section).appendChild(frame);
+    getAvailableSectionRow(section).appendChild(frame);
   } else {
     // Dedicated page mode — append to named section container on _canon page.
     // Absolute canvas position relative to the source component does not apply here.
     const sectionName = deriveSectionName(master);
+    var srcPage = findPageForNode(master);
+    var srcPageName = srcPage ? srcPage.name : '';
     let canonPage = figma.root.children.find(p => p.name === '_canon');
     if (!canonPage || canonPage.type !== 'PAGE') {
       canonPage = figma.createPage();
@@ -1939,8 +1954,8 @@ async function placeFrameInSection(frame, master, settings, forceReposition) {
     if (figma.currentPage !== canonPage) {
       await figma.setCurrentPageAsync(canonPage);
     }
-    const section = await findOrCreateSectionContainer(canonPage, sectionName);
-    getOrCreateSectionRow(section).appendChild(frame);
+    const section = await findOrCreateSectionContainer(canonPage, sectionName, srcPageName);
+    getAvailableSectionRow(section).appendChild(frame);
     arrangeSectionsHorizontally(canonPage);
   }
 }
@@ -3026,14 +3041,16 @@ async function moveAnnotationFrame(frame, master, settings) {
     if (!targetPage) return;
     const ref = resolvePlacementRef(master);
     const sectionName = deriveSectionName(master);
-    const section = await findOrCreateSectionContainer(targetPage, sectionName);
+    const section = await findOrCreateSectionContainer(targetPage, sectionName, targetPage.name);
     const hasRow = section.children.some(c => c.type === 'FRAME' && c.name === 'canon-row');
     if (!hasRow) {
       placeFrameAdjacent(section, ref);
     }
-    getOrCreateSectionRow(section).appendChild(frame);
+    getAvailableSectionRow(section).appendChild(frame);
   } else {
     const sectionName = deriveSectionName(master);
+    var srcPage = findPageForNode(master);
+    var srcPageName = srcPage ? srcPage.name : '';
     let canonPage = figma.root.children.find(p => p.name === '_canon');
     if (!canonPage || canonPage.type !== 'PAGE') {
       canonPage = figma.createPage();
@@ -3042,8 +3059,8 @@ async function moveAnnotationFrame(frame, master, settings) {
     if (figma.currentPage !== canonPage) {
       await figma.setCurrentPageAsync(canonPage);
     }
-    const section = await findOrCreateSectionContainer(canonPage, sectionName);
-    getOrCreateSectionRow(section).appendChild(frame);
+    const section = await findOrCreateSectionContainer(canonPage, sectionName, srcPageName);
+    getAvailableSectionRow(section).appendChild(frame);
     arrangeSectionsHorizontally(canonPage);
   }
 }
@@ -4157,8 +4174,8 @@ async function runMigration(newLoc) {
       const sectionName = deriveSectionName(master);
       const sectionKey = targetPage.id + '::' + sectionName;
 
-      const section = await findOrCreateSectionContainer(targetPage, sectionName);
-      getOrCreateSectionRow(section).appendChild(frame);
+      const section = await findOrCreateSectionContainer(targetPage, sectionName, targetPage.name);
+      getAvailableSectionRow(section).appendChild(frame);
       affectedPages.add(targetPage);
 
       // Store master for repositioning in pass 2 — only the first frame per section sets this
@@ -4220,6 +4237,8 @@ async function runMigration(newLoc) {
       const oldPage = findPageForNode(frame);
       if (oldPage) affectedPages.add(oldPage);
 
+      const srcPage = findPageForNode(master);
+      const srcPageName = srcPage ? srcPage.name : '';
       let canonPage = figma.root.children.find(p => p.name === '_canon');
       if (!canonPage || canonPage.type !== 'PAGE') {
         canonPage = figma.createPage();
@@ -4229,8 +4248,8 @@ async function runMigration(newLoc) {
         await figma.setCurrentPageAsync(canonPage);
       }
       const sectionName = deriveSectionName(master);
-      const section = await findOrCreateSectionContainer(canonPage, sectionName);
-      getOrCreateSectionRow(section).appendChild(frame);
+      const section = await findOrCreateSectionContainer(canonPage, sectionName, srcPageName);
+      getAvailableSectionRow(section).appendChild(frame);
       affectedPages.add(canonPage);
 
       const meta = readFrameMeta(frame);
