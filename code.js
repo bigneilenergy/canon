@@ -1851,8 +1851,8 @@ function arrangeSectionsHorizontally(page) {
   }
 
   // Position groups vertically, sections within each group horizontally
-  var GROUP_GAP = 120;   // vertical gap between page groups
-  var SECTION_GAP = 64;  // horizontal gap between sections within a group
+  var GROUP_GAP = 152;   // vertical gap between page groups
+  var SECTION_GAP = 32;  // horizontal gap between sections within a group
   var LABEL_MARGIN = 16; // gap between page label and first section row
   var yOffset = 0;
 
