@@ -792,6 +792,13 @@ async function handleSaveField(msg) {
       const frame = await figma.getNodeByIdAsync(data.fid);
       if (frame && frame.type === 'FRAME') {
         await updateAnnotationFrame(frame, master);
+        // Re-arrange sections on _canon page if this annotation lives there.
+        // updateAnnotationFrame may grow the frame, which shifts neighboring sections.
+        // updateAnnotationFrame calls loadCanonFonts() internally, so fonts are loaded.
+        const framePage = findPageForNode(frame);
+        if (framePage && framePage.name === '_canon') {
+          arrangeSectionsHorizontally(framePage);
+        }
       }
     }
   }
