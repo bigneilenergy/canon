@@ -2284,7 +2284,8 @@ const state = {
   loadScreenActive: false,
   loadScreenStart: 0,
   scanAnimFrame: null,
-  placedSinceLastScan: false,  // true after a placement, cleared when Library tab re-renders
+  placedSinceLastScan: false,        // true after a placement, cleared when Library tab re-renders
+  needsRescanAfterPlacement: false,  // true when placed component wasn't in scan cache
 };
 
 // ── SVG icon strings ─────────────────────────────────────────────────────────
@@ -3618,12 +3619,17 @@ function handleFramePlaced(frameId) {
   // Incrementally update scan cache so Library tab reflects placement immediately
   if (state.scanData && state.scanData.items && state.currentComponent) {
     var placedId = state.currentComponent.nodeId;
+    var found = false;
     for (var i = 0; i < state.scanData.items.length; i++) {
       if (state.scanData.items[i].id === placedId) {
         state.scanData.items[i].doc = true;
         state.placedSinceLastScan = true;
+        found = true;
         break;
       }
+    }
+    if (!found) {
+      state.needsRescanAfterPlacement = true;
     }
   }
 }
@@ -4290,16 +4296,7 @@ function bindEvents() {
       $('scan-status-text').textContent = 'Resuming suggestions...';
       $('gen-cancel-btn').style.display = '';
     } else {
-      $('lib-results').style.display = 'none';
-      $('lib-scanning').style.display = 'flex';
-      $('lib-rescan-btn').style.display = 'none';
-      $('lib-cancel-btn').style.display = 'inline-block';
-      $('scan-status-text').textContent = 'Scanning your file — this may take a while on large files';
-      $('scan-ring-pct').textContent = '0';
-      $('scan-ring').style.strokeDashoffset = '251.3';
-      state.isScanRunning = true;
-      state.scanStartTime = Date.now();
-      send('RESCAN');
+      triggerRescan();
     }
   });
   $('lib-cancel-btn').addEventListener('click', () => {
@@ -4755,15 +4752,35 @@ function populateSystemFilter() {
   });
 }
 
+// ── Rescan helper ─────────────────────────────────────────────────────────────
+function triggerRescan() {
+  $('lib-results').style.display = 'none';
+  $('lib-scanning').style.display = 'flex';
+  $('lib-rescan-btn').style.display = 'none';
+  $('lib-cancel-btn').style.display = 'inline-block';
+  $('scan-status-text').textContent = 'Scanning your file — this may take a while on large files';
+  $('scan-ring-pct').textContent = '0';
+  $('scan-ring').style.strokeDashoffset = '251.3';
+  state.isScanRunning = true;
+  state.scanStartTime = Date.now();
+  send('RESCAN');
+}
+
 // ── Tab switching ─────────────────────────────────────────────────────────────
 function switchTab(name) {
   state.activeTab = name;
   document.querySelectorAll('.tab').forEach(t => t.classList.toggle('active', t.dataset.tab === name));
   document.querySelectorAll('.tab-panel').forEach(p => p.classList.toggle('active', p.id === name + '-tab'));
   if (name === 'foundations') loadFoundations();
-  if (name === 'library' && state.placedSinceLastScan && state.scanData) {
-    state.placedSinceLastScan = false;
-    renderLibraryResults();
+  if (name === 'library') {
+    if (state.needsRescanAfterPlacement) {
+      state.needsRescanAfterPlacement = false;
+      state.placedSinceLastScan = false;
+      triggerRescan();
+    } else if (state.placedSinceLastScan && state.scanData) {
+      state.placedSinceLastScan = false;
+      renderLibraryResults();
+    }
   }
 }
 
