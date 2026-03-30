@@ -2275,6 +2275,7 @@ const state = {
   batchFromAnnotate: false,
   batchPlacing: false,
   currentFid: null,
+  annotationDirty: false,  // true when a field or status has changed since component was selected
   _pendingSuggestIds: null,
   pendingRenames: [],
   scanStartTime: 0,
@@ -2501,6 +2502,7 @@ window.onmessage = (event) => {
     case 'ANNOTATION_NOT_FOUND':
       showToast('Annotation frame not found — it may have been deleted', 'warn');
       state.currentFid = null;
+      state.annotationDirty = false;
       updatePlaceFrameBtn();
       $('goto-annotation-btn').style.display = 'none';
       break;
@@ -2696,6 +2698,7 @@ function handleInitData(payload) {
 function handleSelectionEmpty() {
   if (state.isSuggestingAll) return; // Don't wipe form mid-suggestion
   state.currentFid = null;
+  state.annotationDirty = false;
   updatePlaceFrameBtn();
   $('goto-annotation-btn').style.display = 'none';
   showMultiBatchOverlay(false);
@@ -2705,6 +2708,7 @@ function handleSelectionEmpty() {
 
 function handleSelectionMultiple(count, ids) {
   state.currentFid = null;
+  state.annotationDirty = false;
   updatePlaceFrameBtn();
   $('goto-annotation-btn').style.display = 'none';
   state.multiNodeIds = ids || [];
@@ -2757,6 +2761,7 @@ function handleSelectionData(payload) {
     if (!allowExternal) {
       // Opt-in off — fully blocked state, no annotation UI shown
       state.currentFid = null;
+      state.annotationDirty = false;
       updatePlaceFrameBtn();
       $('goto-annotation-btn').style.display = 'none';
       showAnnotateState('external');
@@ -2844,6 +2849,7 @@ function handleSelectionData(payload) {
 
   setAnnotateFooterEnabled(!state.isViewer);
 
+  state.annotationDirty = false;
   state.currentFid = payload.fid || null;
   updatePlaceFrameBtn();
   $('goto-annotation-btn').style.display = state.currentFid ? '' : 'none';
@@ -2875,13 +2881,30 @@ function showAnnotateState(which) {
 
 function setAnnotateFooterEnabled(on) {
   $('suggest-all-btn').disabled = !on;
-  $('place-frame-btn').disabled = !on;
+  // When on=false (no selection, viewer, compset, etc.) always disable the button.
+  // When on=true (editor with component selected) delegate to updatePlaceFrameBtn
+  // which applies dirty-aware logic. Do NOT set state.isViewer here — isViewer is
+  // set once from the INIT payload and must not be overwritten by selection events.
+  if (on) {
+    updatePlaceFrameBtn();
+  } else {
+    var btn = $('place-frame-btn');
+    if (btn) btn.disabled = true;
+  }
 }
 
 function updatePlaceFrameBtn() {
   var btn = $('place-frame-btn');
   if (!btn) return;
-  btn.textContent = state.currentFid ? 'Update' : 'Place on canvas';
+  if (state.currentFid) {
+    // Documented component — label is Update, enabled only when dirty
+    btn.textContent = 'Update';
+    btn.disabled = state.isViewer || !state.annotationDirty;
+  } else {
+    // Undocumented component — label is Place on canvas, always enabled (unless viewer)
+    btn.textContent = 'Place on canvas';
+    btn.disabled = state.isViewer;
+  }
 }
 
 // ── Doc fields rendering ──────────────────────────────────────────────────────
@@ -2927,6 +2950,8 @@ function renderDocFields() {
         // Tell code.js to clear ai tag for this field
         send('SAVE_FIELD', { field: '_clearAi_' + f.key, value: '' });
       }
+      state.annotationDirty = true;
+      updatePlaceFrameBtn();
     });
     ta.addEventListener('blur', () => {
       send('SAVE_FIELD', { field: f.key, value: ta.value });
@@ -3070,6 +3095,8 @@ function handleAiResult(field, value) {
   if (scrollEl) scrollEl.scrollTop = savedScroll;
   // Also blur-save it
   send('SAVE_FIELD', { field, value });
+  state.annotationDirty = true;
+  updatePlaceFrameBtn();
 }
 
 function handleAiNameResult(suggestedName) {
@@ -3625,6 +3652,7 @@ function clearPartialState() {
 
 function handleFramePlaced(frameId) {
   state.currentFid = frameId;
+  state.annotationDirty = false;
   updatePlaceFrameBtn();
   $('goto-annotation-btn').style.display = '';
   showToast('Annotation placed on canvas', 'ok');
@@ -4280,6 +4308,8 @@ function bindEvents() {
       const status = btn.dataset.status;
       updateStatusChip(status);
       send('SET_STATUS', { status });
+      state.annotationDirty = true;
+      updatePlaceFrameBtn();
     });
   });
 
