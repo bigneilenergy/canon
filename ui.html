@@ -148,7 +148,7 @@ html, body {
   min-height: 0;
   overflow-y: auto;
   overflow-x: hidden;
-  padding: 0 0 8px;
+  padding: 0 0 32px;
 }
 #annotate-footer {
   display: flex;
@@ -2669,6 +2669,7 @@ function handleInitData(payload) {
   // Dev mode — read-only, no onboarding, no settings
   if (state.isDevMode) {
     $('settings-btn').style.display = 'none';
+    $('annotate-footer').style.display = 'none';
     setAnnotateReadOnly(true);
     dismissLoadScreen(null, true);
     send('GET_SELECTION');
