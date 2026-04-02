@@ -174,8 +174,9 @@ html, body {
 .state-empty-body { font-size: 11px; color: var(--text-sub); line-height: 1.6; }
 .state-empty > button { flex-grow: 0; height: auto; }
 
-/* ── Viewer banner ──────────────────────────────────────────────────────────── */
-#viewer-banner {
+/* ── Viewer banner / Dev Mode banner ────────────────────────────────────────── */
+#viewer-banner,
+#dev-mode-banner {
   display: none;
   align-items: center;
   gap: 6px;
@@ -1693,6 +1694,11 @@ html, body {
         <span>👁</span>
         <span>Viewer access — documentation is read-only</span>
       </div>
+      <!-- Dev Mode banner -->
+      <div id="dev-mode-banner">
+        <span>◆</span>
+        <span>Dev Mode · Read only</span>
+      </div>
       <!-- Stale banner -->
       <div id="stale-banner">
         <div>
@@ -1723,6 +1729,13 @@ html, body {
           <div class="state-empty-title">Select a component to begin</div>
           <div class="state-empty-body">Click any master component or instance on the canvas.</div>
           <button class="btn btn-secondary btn-sm" id="empty-select-undoc-btn" style="display:none;margin-top:12px;">Select undocumented on this page</button>
+        </div>
+
+        <!-- Dev mode empty state -->
+        <div id="dev-empty-state" class="state-empty" style="display:none">
+          <div class="state-empty-icon" style="color:var(--accent);opacity:1;">◆</div>
+          <div class="state-empty-title">No canon documentation</div>
+          <div class="state-empty-body">Select a documented component to view its fields.</div>
         </div>
 
         <!-- Component set disambiguation -->
@@ -2244,6 +2257,7 @@ html, body {
 const state = {
   activeTab: 'annotate',
   isViewer: false,
+  isDevMode: false,
   settings: {},
   provider: null,
   hasKey: false,
@@ -2624,6 +2638,7 @@ function handleInitData(payload) {
   state.provider = payload.provider;
   state.hasKey = payload.hasKey;
   state.isViewer = payload.isViewer || false;
+  state.isDevMode = payload.isDevMode || false;
   state.currentPageId = payload.currentPageId || '';
   state.systems = (state.settings.sys || []);
   state.metricsCollapsed = payload.metricsCollapsed === true;
@@ -2647,6 +2662,16 @@ function handleInitData(payload) {
   if (state.isViewer) {
     $('viewer-banner').style.display = 'flex';
     setAnnotateReadOnly(true);
+  }
+
+  // Dev mode — read-only, no onboarding, no settings
+  if (state.isDevMode) {
+    $('settings-btn').style.display = 'none';
+    setAnnotateReadOnly(true);
+    dismissLoadScreen(null, true);
+    send('GET_SELECTION');
+    send('GET_SCAN_DATA', {});
+    return;
   }
 
   // Onboarding check
@@ -2692,6 +2717,17 @@ function handleInitData(payload) {
 
   send('GET_SELECTION');
   send('GET_SCAN_DATA', {});
+}
+
+// ── Dev mode helpers ──────────────────────────────────────────────────────────
+function hasDocContent(fields) {
+  if (!fields) return false;
+  var docKeys = ['designRationale', 'wtu', 'wntu', 'vg', 'sl', 'a11y', 'designPrinciples', 'rel', 'con', 'evolutionNotes'];
+  for (var i = 0; i < docKeys.length; i++) {
+    var val = fields[docKeys[i]];
+    if (typeof val === 'string' && val.length > 0) return true;
+  }
+  return false;
 }
 
 // ── SELECTION handlers ────────────────────────────────────────────────────────
@@ -2756,6 +2792,12 @@ function handleSelectionData(payload) {
   state.currentComponent = payload;
   state.currentStatus = payload.status || 'draft';
 
+  // Dev mode: show empty state if the component has no documented content
+  if (state.isDevMode && !payload.fid && !hasDocContent(payload.fields)) {
+    showAnnotateState('devempty');
+    return;
+  }
+
   if (payload.isExternal) {
     const allowExternal = !!(state.settings && state.settings.allowExternalAnnotation);
     if (!allowExternal) {
@@ -2786,8 +2828,10 @@ function handleSelectionData(payload) {
     $('comp-header-variant').style.display = 'none';
     $('comp-header-single').style.display = '';
     $('comp-name-input').value = payload.name || '';
-    $('comp-name-input').disabled = false;
-    $('suggest-name-btn').style.display = '';
+    if (!state.isDevMode) {
+      $('comp-name-input').disabled = false;
+      $('suggest-name-btn').style.display = '';
+    }
     validateConvention(payload.name || '');
   }
   // Clean up any legacy variant-name-note from previous sessions
@@ -2869,17 +2913,19 @@ function showMultiBatchOverlay(show) {
 function showAnnotateState(which) {
   state.batchFromAnnotate = false;
   $('multi-suggest-modal').style.display = 'none';
-  $('empty-state').style.display    = which === 'empty'    ? '' : 'none';
-  $('compset-state').style.display  = which === 'compset'  ? '' : 'none';
-  $('multi-state').style.display    = which === 'multi'    ? '' : 'none';
-  $('external-state').style.display = which === 'external' ? '' : 'none';
-  $('comp-working').style.display   = which === 'working'  ? '' : 'none';
+  $('empty-state').style.display     = which === 'empty'     ? '' : 'none';
+  $('dev-empty-state').style.display = which === 'devempty'  ? '' : 'none';
+  $('compset-state').style.display   = which === 'compset'   ? '' : 'none';
+  $('multi-state').style.display     = which === 'multi'     ? '' : 'none';
+  $('external-state').style.display  = which === 'external'  ? '' : 'none';
+  $('comp-working').style.display    = which === 'working'   ? '' : 'none';
   if (which !== 'working') {
     $('stale-banner').style.display = 'none';
   }
 }
 
 function setAnnotateFooterEnabled(on) {
+  if (state.isDevMode) return; // footer buttons are hidden in dev mode
   $('suggest-all-btn').disabled = !on;
   // When on=false (no selection, viewer, compset, etc.) always disable the button.
   // When on=true (editor with component selected) delegate to updatePlaceFrameBtn
@@ -2894,6 +2940,7 @@ function setAnnotateFooterEnabled(on) {
 }
 
 function updatePlaceFrameBtn() {
+  if (state.isDevMode) return; // place-frame-btn is hidden in dev mode
   var btn = $('place-frame-btn');
   if (!btn) return;
   if (state.currentFid) {
@@ -5078,17 +5125,35 @@ function renderFoundations(payload) {
 
 // ── Annotate read-only ────────────────────────────────────────────────────────
 function setAnnotateReadOnly(on) {
-  $('viewer-banner').style.display = on ? 'flex' : 'none';
+  // Banner: show dev-mode-banner in dev mode, viewer-banner otherwise; hide both when off
+  if (on) {
+    if (state.isDevMode) {
+      $('dev-mode-banner').style.display = 'flex';
+      $('viewer-banner').style.display = 'none';
+    } else {
+      $('viewer-banner').style.display = 'flex';
+      $('dev-mode-banner').style.display = 'none';
+    }
+  } else {
+    $('viewer-banner').style.display = 'none';
+    $('dev-mode-banner').style.display = 'none';
+  }
   $('place-frame-btn').style.display = on ? 'none' : '';
   $('suggest-all-btn').style.display = on ? 'none' : '';
   // Disable rename input
-  const nameInput = $('comp-name-input');
+  var nameInput = $('comp-name-input');
   if (nameInput) nameInput.disabled = on;
   // Disable status pills
-  document.querySelectorAll('.status-pill-opt').forEach(b => { b.disabled = on; });
+  document.querySelectorAll('.status-pill-opt').forEach(function(b) { b.disabled = on; });
   // Hide suggest-name btn
-  const snb = $('suggest-name-btn');
+  var snb = $('suggest-name-btn');
   if (snb) snb.style.display = on ? 'none' : '';
+  // Disable all doc field textareas
+  document.querySelectorAll('.field-textarea').forEach(function(ta) { ta.disabled = on; });
+  // Hide per-field suggest buttons
+  if (on) {
+    document.querySelectorAll('.field-suggest-btn').forEach(function(btn) { btn.style.display = 'none'; });
+  }
 }
 
 // ── Onboarding ────────────────────────────────────────────────────────────────

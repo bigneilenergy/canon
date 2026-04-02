@@ -442,6 +442,7 @@ figma.on('currentpagechange', function() {
 // ── PHASE 4: Init + onboarding logic ─────────────────────────────────────────
 
 async function handleInit() {
+  var isDevMode = figma.editorType === 'dev';
   const [seatType, provider, apiKey, scanState, scanCompletedCount, scanTotalCount, scanLastIndex, metricsCollapsed] = await Promise.all([
     detectSeatType(),
     figma.clientStorage.getAsync('canonProvider'),
@@ -477,6 +478,7 @@ async function handleInit() {
       provider: provider || null,
       hasKey,
       isViewer: seatType === 'viewer',
+      isDevMode: isDevMode,
       currentPageId: figma.currentPage.id,
       scanData: null,       // Sent separately via SCAN_DATA after the yield
       partialState,
@@ -488,6 +490,12 @@ async function handleInit() {
 
   // Yield to event loop so INIT_DATA is delivered to the UI before background work starts
   await new Promise(resolve => setTimeout(resolve, 0));
+
+  // Dev mode — read-only; skip all sync, badge, and annotation work entirely
+  if (isDevMode) {
+    figma.ui.postMessage({ type: 'SYNC_COMPLETE', pendingRenames: [], synced: false });
+    return;
+  }
 
   // First-run file — no annotation frames, badges, or sync work possible. Skip everything.
   if (!settings.setup) {
