@@ -4451,6 +4451,7 @@ async function handleGetFoundations() {
   if (fdnRaw) { try { fdnDocs = JSON.parse(fdnRaw); } catch (e) {} }
   result.docs = fdnDocs;
 
+  console.log('[canon] foundations result:', JSON.stringify({ vars: result.variables.length, text: result.textStyles.length, effect: result.effectStyles.length, paint: result.paintStyles.length }));
   figma.ui.postMessage({ type: 'FOUNDATIONS_DATA', payload: result });
 }
 

@@ -2668,9 +2668,10 @@ function handleInitData(payload) {
 
   // Dev mode — read-only, no onboarding, no settings
   if (state.isDevMode) {
-    $('settings-btn').style.display = 'none';
     $('annotate-footer').style.display = 'none';
     setAnnotateReadOnly(true);
+    applyDevModeSettingsDrawer();
+    applyDevModeLibrary();
     dismissLoadScreen(null, true);
     send('GET_SELECTION');
     send('GET_SCAN_DATA', {});
@@ -3431,7 +3432,7 @@ function renderLibraryResults() {
   }
 
   // Batch actions
-  if (undocumented.length > 0 && !state.isViewer) {
+  if (undocumented.length > 0 && !state.isViewer && !state.isDevMode) {
     $('lib-batch').style.display = 'flex';
   } else {
     $('lib-batch').style.display = 'none';
@@ -4872,7 +4873,9 @@ function switchTab(name) {
   document.querySelectorAll('.tab-panel').forEach(p => p.classList.toggle('active', p.id === name + '-tab'));
   if (name === 'foundations') loadFoundations();
   if (name === 'library') {
-    if (state.needsRescanAfterPlacement) {
+    if (state.isDevMode) {
+      if (state.scanData) renderLibraryResults();
+    } else if (state.needsRescanAfterPlacement) {
       state.needsRescanAfterPlacement = false;
       state.placedSinceLastScan = false;
       triggerRescan();
@@ -5119,10 +5122,14 @@ function renderFoundations(payload) {
     groupEl.appendChild(header);
     groupEl.appendChild(body);
     listEl.appendChild(groupEl);
-    if (state.isViewer) {
+    if (state.isViewer || state.isDevMode) {
       var vBtns = groupEl.querySelectorAll('.fdn-suggest-btn');
       for (var vbi = 0; vbi < vBtns.length; vbi++) vBtns[vbi].style.display = 'none';
     }
+  }
+
+  if (state.isDevMode) {
+    document.querySelectorAll('#fdn-list .fdn-doc-textarea').forEach(function(ta) { ta.disabled = true; });
   }
 }
 
@@ -5157,6 +5164,38 @@ function setAnnotateReadOnly(on) {
   if (on) {
     document.querySelectorAll('.field-suggest-btn').forEach(function(btn) { btn.style.display = 'none'; });
   }
+}
+
+// ── Dev mode setup ────────────────────────────────────────────────────────────
+function applyDevModeSettingsDrawer() {
+  // Rename drawer title to "Export" since only the export section is shown
+  var titleEl = document.querySelector('.settings-title');
+  if (titleEl) titleEl.textContent = 'Export';
+  // Hide every settings-section except the one containing the export buttons
+  var scrollEl = document.querySelector('.settings-scroll');
+  if (!scrollEl) return;
+  var sections = scrollEl.querySelectorAll('.settings-section');
+  for (var i = 0; i < sections.length; i++) {
+    if (!sections[i].querySelector('#export-md-btn')) {
+      sections[i].style.display = 'none';
+    }
+  }
+}
+
+function applyDevModeLibrary() {
+  // Hide all action buttons that are not relevant in dev mode
+  $('lib-rescan-btn').style.display = 'none';
+  $('lib-cancel-btn').style.display = 'none';
+  $('lib-startover-row').style.display = 'none';
+  $('gen-cancel-btn').style.display = 'none';
+  $('lib-batch').style.display = 'none';
+  // Hide the scan button and replace the first-use copy with a dev mode message
+  $('lib-scan-btn').style.display = 'none';
+  var firstUse = $('lib-first-use');
+  var titleEl = firstUse.querySelector('.state-empty-title');
+  if (titleEl) titleEl.textContent = 'No scan data';
+  var bodyEl = firstUse.querySelector('.state-empty-body');
+  if (bodyEl) bodyEl.textContent = 'Ask a designer to open canon in Design Mode and scan the file to see component coverage here.';
 }
 
 // ── Onboarding ────────────────────────────────────────────────────────────────
