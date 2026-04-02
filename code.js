@@ -4408,34 +4408,34 @@ async function handleGetFoundations() {
 
   // Variables
   try {
-    var allVars = figma.variables.getLocalVariables();
+    var allVars = await figma.variables.getLocalVariablesAsync();
     for (var vi = 0; vi < allVars.length; vi++) {
       var v = allVars[vi];
       result.variables.push({ name: v.name, resolvedType: v.resolvedType || '' });
     }
-  } catch (e) { console.log('[canon] fdn error:', e && e.message); }
+  } catch (e) {}
 
   // Text styles
   try {
-    var textStyles = figma.getLocalTextStyles();
+    var textStyles = await figma.getLocalTextStylesAsync();
     for (var ti = 0; ti < textStyles.length; ti++) {
       var ts = textStyles[ti];
       result.textStyles.push({ name: ts.name, fontSize: ts.fontSize || '' });
     }
-  } catch (e) { console.log('[canon] fdn error:', e && e.message); }
+  } catch (e) {}
 
   // Effect styles
   try {
-    var effectStyles = figma.getLocalEffectStyles();
+    var effectStyles = await figma.getLocalEffectStylesAsync();
     for (var ei = 0; ei < effectStyles.length; ei++) {
       var es = effectStyles[ei];
       result.effectStyles.push({ name: es.name });
     }
-  } catch (e) { console.log('[canon] fdn error:', e && e.message); }
+  } catch (e) {}
 
   // Paint styles
   try {
-    var paintStyles = figma.getLocalPaintStyles();
+    var paintStyles = await figma.getLocalPaintStylesAsync();
     for (var pi = 0; pi < paintStyles.length; pi++) {
       var ps = paintStyles[pi];
       var paintData = null;
@@ -4451,7 +4451,7 @@ async function handleGetFoundations() {
       } catch (e2) {}
       result.paintStyles.push({ name: ps.name, paint: paintData });
     }
-  } catch (e) { console.log('[canon] fdn error:', e && e.message); }
+  } catch (e) {}
 
   var fdnRaw = figma.root.getPluginData('canonFoundations');
   var fdnDocs = {};
