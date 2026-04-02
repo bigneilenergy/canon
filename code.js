@@ -2214,7 +2214,10 @@ async function handleResumeBatch(msg) {
   if (savedTotal != null && savedTotal > 0) {
     const allComponents = [];
     for (const page of figma.root.children) {
-      allComponents.push(...page.findAll(n => n.type === 'COMPONENT' && n.name.charAt(0) !== '.' && !/^\d+:\d+$/.test(n.name)));
+      try {
+        await page.loadAsync();
+        allComponents.push(...page.findAll(n => n.type === 'COMPONENT' && n.name.charAt(0) !== '.' && !/^\d+:\d+$/.test(n.name)));
+      } catch (e) {}
     }
     const currentCount = allComponents.length;
     const drift = Math.abs(currentCount - savedTotal) / savedTotal;
@@ -2234,6 +2237,7 @@ async function collectComponents() {
   const allComponents = [];
   for (const page of figma.root.children) {
     try {
+      await page.loadAsync();
       const nodes = page.findAll(function(n) { return n.type === 'COMPONENT' && n.name.charAt(0) !== '.' && !/^\d+:\d+$/.test(n.name); });
       allComponents.push.apply(allComponents, nodes);
     } catch (e) {
@@ -2344,6 +2348,7 @@ async function performScan(force) {
     for (const page of figma.root.children) {
       var nodes = [];
       try {
+        await page.loadAsync();
         nodes = page.findAll(function(n) { return n.type === 'COMPONENT' && n.name.charAt(0) !== '.' && !/^\d+:\d+$/.test(n.name); });
       } catch (e) {
         console.log('canon scan: page', page.name, 'scan failed', e.message);
@@ -4399,6 +4404,8 @@ async function handleMigrateAnnotations() {
 async function handleGetFoundations() {
   var result = { variables: [], textStyles: [], effectStyles: [], paintStyles: [] };
 
+  try { await figma.loadAllPagesAsync(); } catch (e) {}
+
   // Variables
   try {
     var allVars = figma.variables.getLocalVariables();
@@ -4406,7 +4413,7 @@ async function handleGetFoundations() {
       var v = allVars[vi];
       result.variables.push({ name: v.name, resolvedType: v.resolvedType || '' });
     }
-  } catch (e) {}
+  } catch (e) { console.log('[canon] fdn error:', e && e.message); }
 
   // Text styles
   try {
@@ -4415,7 +4422,7 @@ async function handleGetFoundations() {
       var ts = textStyles[ti];
       result.textStyles.push({ name: ts.name, fontSize: ts.fontSize || '' });
     }
-  } catch (e) {}
+  } catch (e) { console.log('[canon] fdn error:', e && e.message); }
 
   // Effect styles
   try {
@@ -4424,7 +4431,7 @@ async function handleGetFoundations() {
       var es = effectStyles[ei];
       result.effectStyles.push({ name: es.name });
     }
-  } catch (e) {}
+  } catch (e) { console.log('[canon] fdn error:', e && e.message); }
 
   // Paint styles
   try {
@@ -4444,14 +4451,13 @@ async function handleGetFoundations() {
       } catch (e2) {}
       result.paintStyles.push({ name: ps.name, paint: paintData });
     }
-  } catch (e) {}
+  } catch (e) { console.log('[canon] fdn error:', e && e.message); }
 
   var fdnRaw = figma.root.getPluginData('canonFoundations');
   var fdnDocs = {};
   if (fdnRaw) { try { fdnDocs = JSON.parse(fdnRaw); } catch (e) {} }
   result.docs = fdnDocs;
 
-  console.log('[canon] foundations result:', JSON.stringify({ vars: result.variables.length, text: result.textStyles.length, effect: result.effectStyles.length, paint: result.paintStyles.length }));
   figma.ui.postMessage({ type: 'FOUNDATIONS_DATA', payload: result });
 }
 
