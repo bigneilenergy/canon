@@ -5171,13 +5171,15 @@ function applyDevModeSettingsDrawer() {
   // Rename drawer title to "Export" since only the export section is shown
   var titleEl = document.querySelector('.settings-title');
   if (titleEl) titleEl.textContent = 'Export';
-  // Hide every settings-section except the one containing the export buttons
+  // Hide every direct child of settings-scroll that doesn't contain the export buttons.
+  // Iterating children (not just .settings-section) catches .settings-danger and any
+  // future non-section elements that would otherwise be invisible to the old selector.
   var scrollEl = document.querySelector('.settings-scroll');
   if (!scrollEl) return;
-  var sections = scrollEl.querySelectorAll('.settings-section');
-  for (var i = 0; i < sections.length; i++) {
-    if (!sections[i].querySelector('#export-md-btn')) {
-      sections[i].style.display = 'none';
+  var children = scrollEl.children;
+  for (var i = 0; i < children.length; i++) {
+    if (!children[i].querySelector('#export-md-btn')) {
+      children[i].style.display = 'none';
     }
   }
 }
