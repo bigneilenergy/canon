@@ -5182,6 +5182,11 @@ function applyDevModeSettingsDrawer() {
       children[i].style.display = 'none';
     }
   }
+  var exportSection = scrollEl.querySelector('#export-md-btn').closest('.settings-section');
+  if (exportSection) {
+    var sectionTitle = exportSection.querySelector('.settings-section-title');
+    if (sectionTitle) sectionTitle.style.display = 'none';
+  }
 }
 
 function applyDevModeLibrary() {
