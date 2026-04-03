@@ -2260,6 +2260,19 @@ async function processCollectedComponents(components, settings) {
   const total = components.length;
   figma.ui.postMessage({ type: 'SCAN_PROGRESS', found: 0, total });
 
+  // Build page→component map and collect annotation frames in one pass (pages already loaded)
+  var pageMap = {};
+  var pcAnnotationFrames = [];
+  for (var pci = 0; pci < figma.root.children.length; pci++) {
+    var pcPage = figma.root.children[pci];
+    try {
+      var pcCompNodes = pcPage.findAll(function(n) { return n.type === 'COMPONENT'; });
+      for (var pcj = 0; pcj < pcCompNodes.length; pcj++) { pageMap[pcCompNodes[pcj].id] = pcPage; }
+      var pcAnnotNodes = pcPage.findAll(function(n) { return n.type === 'FRAME' && n.getPluginData('canon-src-id') !== ''; });
+      pcAnnotationFrames.push.apply(pcAnnotationFrames, pcAnnotNodes);
+    } catch (e) {}
+  }
+
   const items = [];
   for (var i = 0; i < components.length; i++) {
     if (scanCancelled) {
@@ -2268,7 +2281,7 @@ async function processCollectedComponents(components, settings) {
     }
     const comp = components[i];
     const data = readCanon(comp);
-    const page = findPageForNode(comp);
+    const page = pageMap[comp.id] || findPageForNode(comp);
     const item = {
       id: comp.id,
       key: comp.key || '',
@@ -2293,20 +2306,20 @@ async function processCollectedComponents(components, settings) {
     items.push(item);
     if ((i + 1) % 50 === 0 || i === components.length - 1) {
       figma.ui.postMessage({ type: 'SCAN_PROGRESS', found: i + 1, total });
+      await new Promise(function(resolve) { setTimeout(resolve, 0); });
     }
   }
 
+  // pcAnnotationFrames was populated during the page pass above — no second traversal needed.
   const orphaned = [];
   try {
-    const annotationFrames = figma.root.findAll(
-      function(n) { return n.type === 'FRAME' && n.getPluginData('canon-src-id') !== ''; }
-    );
-    for (const node of annotationFrames) {
-      const srcId = node.getPluginData('canon-src-id');
-      if (srcId) {
-        const linked = await figma.getNodeByIdAsync(srcId);
+    for (var oi = 0; oi < pcAnnotationFrames.length; oi++) {
+      var oNode = pcAnnotationFrames[oi];
+      var oSrcId = oNode.getPluginData('canon-src-id');
+      if (oSrcId) {
+        const linked = await figma.getNodeByIdAsync(oSrcId);
         if (!linked) {
-          orphaned.push({ frameId: node.id, name: node.name.replace('◆ canon · ', '') });
+          orphaned.push({ frameId: oNode.id, name: oNode.name.replace('◆ canon · ', '') });
         }
       }
     }
@@ -2339,6 +2352,8 @@ async function performScan(force) {
   figma.ui.postMessage({ type: 'SCAN_COLLECTING' });
 
   // Use pre-collected components if available, otherwise collect now
+  var pageMap = {};
+  var allAnnotationFrames = [];
   let components;
   if (preCollectedComponents !== null) {
     components = preCollectedComponents;
@@ -2350,6 +2365,9 @@ async function performScan(force) {
       try {
         await page.loadAsync();
         nodes = page.findAll(function(n) { return n.type === 'COMPONENT' && n.name.charAt(0) !== '.' && !/^\d+:\d+$/.test(n.name); });
+        for (var pmi = 0; pmi < nodes.length; pmi++) { pageMap[nodes[pmi].id] = page; }
+        var annotNodes = page.findAll(function(n) { return n.type === 'FRAME' && n.getPluginData('canon-src-id') !== ''; });
+        allAnnotationFrames.push.apply(allAnnotationFrames, annotNodes);
       } catch (e) {
         console.log('canon scan: page', page.name, 'scan failed', e.message);
       }
@@ -2378,7 +2396,7 @@ async function performScan(force) {
     }
     const comp = components[i];
     const data = readCanon(comp);
-    const page = findPageForNode(comp);
+    const page = pageMap[comp.id] || findPageForNode(comp);
     const item = {
       id: comp.id,
       key: comp.key || '',
@@ -2406,11 +2424,9 @@ async function performScan(force) {
     }
     items.push(item);
 
-    // Yield every iteration so cancel is processed within one component's worth of work
-    await new Promise(function(resolve) { setTimeout(resolve, 0); });
-    // Emit progress every 50 components and on the last one
     if ((i + 1) % 50 === 0 || i === components.length - 1) {
       figma.ui.postMessage({ type: 'SCAN_PROGRESS', found: i + 1, total });
+      await new Promise(function(resolve) { setTimeout(resolve, 0); });
     }
   }
 
@@ -2420,17 +2436,16 @@ async function performScan(force) {
   }
 
   // Detect orphaned annotation frames (source component no longer exists)
+  // allAnnotationFrames was populated during the collection pass — no second traversal needed.
   const orphaned = [];
   try {
-    const annotationFrames = figma.root.findAll(
-      n => n.type === 'FRAME' && n.getPluginData('canon-src-id') !== ''
-    );
-    for (const node of annotationFrames) {
-      const srcId = node.getPluginData('canon-src-id');
-      if (srcId) {
-        const linked = await figma.getNodeByIdAsync(srcId);
+    for (var oi = 0; oi < allAnnotationFrames.length; oi++) {
+      var oNode = allAnnotationFrames[oi];
+      var oSrcId = oNode.getPluginData('canon-src-id');
+      if (oSrcId) {
+        const linked = await figma.getNodeByIdAsync(oSrcId);
         if (!linked) {
-          orphaned.push({ frameId: node.id, name: node.name.replace('◆ canon · ', '') });
+          orphaned.push({ frameId: oNode.id, name: oNode.name.replace('◆ canon · ', '') });
         }
       }
     }
