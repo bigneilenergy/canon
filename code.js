@@ -2266,9 +2266,21 @@ async function processCollectedComponents(components, settings) {
   for (var pci = 0; pci < figma.root.children.length; pci++) {
     var pcPage = figma.root.children[pci];
     try {
-      var pcCompNodes = pcPage.findAll(function(n) { return n.type === 'COMPONENT'; });
+      var pcAllNodes = pcPage.findAll(function(n) {
+        if (n.type === 'COMPONENT') return true;
+        if (n.type === 'FRAME' && n.getPluginData('canon-src-id') !== '') return true;
+        return false;
+      });
+      var pcCompNodes = [];
+      var pcAnnotNodes = [];
+      for (var pck = 0; pck < pcAllNodes.length; pck++) {
+        if (pcAllNodes[pck].type === 'COMPONENT') {
+          pcCompNodes.push(pcAllNodes[pck]);
+        } else {
+          pcAnnotNodes.push(pcAllNodes[pck]);
+        }
+      }
       for (var pcj = 0; pcj < pcCompNodes.length; pcj++) { pageMap[pcCompNodes[pcj].id] = pcPage; }
-      var pcAnnotNodes = pcPage.findAll(function(n) { return n.type === 'FRAME' && n.getPluginData('canon-src-id') !== ''; });
       pcAnnotationFrames.push.apply(pcAnnotationFrames, pcAnnotNodes);
     } catch (e) {}
   }
@@ -2364,9 +2376,20 @@ async function performScan(force) {
       var nodes = [];
       try {
         await page.loadAsync();
-        nodes = page.findAll(function(n) { return n.type === 'COMPONENT' && n.name.charAt(0) !== '.' && !/^\d+:\d+$/.test(n.name); });
+        var allNodes = page.findAll(function(n) {
+          if (n.type === 'COMPONENT' && n.name.charAt(0) !== '.' && !/^\d+:\d+$/.test(n.name)) return true;
+          if (n.type === 'FRAME' && n.getPluginData('canon-src-id') !== '') return true;
+          return false;
+        });
+        var annotNodes = [];
+        for (var ni = 0; ni < allNodes.length; ni++) {
+          if (allNodes[ni].type === 'COMPONENT') {
+            nodes.push(allNodes[ni]);
+          } else {
+            annotNodes.push(allNodes[ni]);
+          }
+        }
         for (var pmi = 0; pmi < nodes.length; pmi++) { pageMap[nodes[pmi].id] = page; }
-        var annotNodes = page.findAll(function(n) { return n.type === 'FRAME' && n.getPluginData('canon-src-id') !== ''; });
         allAnnotationFrames.push.apply(allAnnotationFrames, annotNodes);
       } catch (e) {
         console.log('canon scan: page', page.name, 'scan failed', e.message);
