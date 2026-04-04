@@ -2234,17 +2234,27 @@ async function handleResumeBatch(msg) {
 }
 
 async function collectComponents() {
-  const allComponents = [];
   try { await figma.loadAllPagesAsync(); } catch (e) {}
-  for (const page of figma.root.children) {
-    try {
-      const nodes = page.findAll(function(n) { return n.type === 'COMPONENT' && n.name.charAt(0) !== '.' && !/^\d+:\d+$/.test(n.name); });
-      allComponents.push.apply(allComponents, nodes);
-    } catch (e) {
-      console.log('canon collect: page', page.name, 'failed', e.message);
+  var allComponentsRaw2 = [];
+  try {
+    allComponentsRaw2 = figma.root.findAllWithCriteria({ types: ['COMPONENT'] });
+  } catch (e) {
+    for (var cpi = 0; cpi < figma.root.children.length; cpi++) {
+      var cpPage = figma.root.children[cpi];
+      try {
+        var cpNodes = cpPage.findAll(function(n) { return n.type === 'COMPONENT'; });
+        allComponentsRaw2.push.apply(allComponentsRaw2, cpNodes);
+      } catch (e2) {}
     }
   }
-  preCollectedComponents = allComponents;
+  var allComponents2 = [];
+  for (var cci = 0; cci < allComponentsRaw2.length; cci++) {
+    var ccn = allComponentsRaw2[cci];
+    if (ccn.name.charAt(0) !== '.' && !/^\d+:\d+$/.test(ccn.name)) {
+      allComponents2.push(ccn);
+    }
+  }
+  preCollectedComponents = allComponents2;
 }
 
 async function processCollectedComponents(components, settings) {
@@ -2363,6 +2373,7 @@ async function performScan(force) {
   }
 
   figma.ui.postMessage({ type: 'SCAN_COLLECTING' });
+  console.log('[canon] t1 scan start', Date.now());
 
   // Use pre-collected components if available, otherwise collect now
   var pageMap = {};
@@ -2372,33 +2383,43 @@ async function performScan(force) {
     components = preCollectedComponents;
     preCollectedComponents = null; // Consume — don't reuse on subsequent scans
   } else {
-    const allComponents = [];
     try { await figma.loadAllPagesAsync(); } catch (e) {}
-    for (const page of figma.root.children) {
-      var nodes = [];
-      try {
-        var allNodes = page.findAll(function(n) {
-          if (n.type === 'COMPONENT' && n.name.charAt(0) !== '.' && !/^\d+:\d+$/.test(n.name)) return true;
-          if (n.type === 'FRAME' && n.getPluginData('canon-src-id') !== '') return true;
-          return false;
-        });
-        var annotNodes = [];
-        for (var ni = 0; ni < allNodes.length; ni++) {
-          if (allNodes[ni].type === 'COMPONENT') {
-            nodes.push(allNodes[ni]);
-          } else {
-            annotNodes.push(allNodes[ni]);
-          }
-        }
-        for (var pmi = 0; pmi < nodes.length; pmi++) { pageMap[nodes[pmi].id] = page; }
-        allAnnotationFrames.push.apply(allAnnotationFrames, annotNodes);
-      } catch (e) {
-        console.log('canon scan: page', page.name, 'scan failed', e.message);
+    console.log('[canon] t2 after loadAllPages', Date.now());
+    var allComponentsRaw = [];
+    try {
+      allComponentsRaw = figma.root.findAllWithCriteria({ types: ['COMPONENT'] });
+    } catch (e) {
+      for (var pi = 0; pi < figma.root.children.length; pi++) {
+        var fbPage = figma.root.children[pi];
+        try {
+          var fbNodes = fbPage.findAll(function(n) { return n.type === 'COMPONENT'; });
+          allComponentsRaw.push.apply(allComponentsRaw, fbNodes);
+        } catch (e2) {}
       }
-      allComponents.push.apply(allComponents, nodes);
+    }
+    var allComponents = [];
+    for (var ci = 0; ci < allComponentsRaw.length; ci++) {
+      var cn = allComponentsRaw[ci];
+      if (cn.name.charAt(0) !== '.' && !/^\d+:\d+$/.test(cn.name)) {
+        allComponents.push(cn);
+      }
+    }
+    for (var pmi2 = 0; pmi2 < allComponents.length; pmi2++) {
+      pageMap[allComponents[pmi2].id] = findPageForNode(allComponents[pmi2]);
+    }
+    var allFramesRaw = [];
+    try {
+      allFramesRaw = figma.root.findAllWithCriteria({ types: ['FRAME'] });
+    } catch (e) {}
+    for (var fi = 0; fi < allFramesRaw.length; fi++) {
+      if (allFramesRaw[fi].getPluginData('canon-src-id') !== '') {
+        allAnnotationFrames.push(allFramesRaw[fi]);
+      }
     }
     components = allComponents;
   }
+
+  console.log('[canon] t3 after collection, components:', components.length, Date.now());
 
   if (scanCancelled) {
     figma.ui.postMessage({ type: 'SCAN_CANCELLED' });
@@ -2454,6 +2475,8 @@ async function performScan(force) {
     }
   }
 
+  console.log('[canon] t4 after processing loop', Date.now());
+
   if (scanCancelled) {
     figma.ui.postMessage({ type: 'SCAN_CANCELLED' });
     return;
@@ -2482,6 +2505,7 @@ async function performScan(force) {
   };
 
   await writeScanCache(index);
+  console.log('[canon] t5 after writeScanCache', Date.now());
   writeHasDocumented(items.some(function(it) { return it.doc; }));
 
   // A completed scan supersedes any partial batch state
@@ -2498,10 +2522,19 @@ async function performScan(force) {
   // Badge sync runs after SCAN_COMPLETE is posted
   await syncPageBadges(scanSettings);
 
-  // Trigger 3: rescan complete → update coverage cache, then redraw file-level badge.
-  var _scanStats = await _computeAllCoverageStats();
-  writeCoverageCache(_scanStats.coverage, _scanStats.deprecated, _scanStats.total);
+  // Compute coverage from already-built items — avoids second full scan read
+  var _covTotal = 0;
+  var _covDocumented = 0;
+  var _covDeprecated = 0;
+  for (var _si = 0; _si < items.length; _si++) {
+    if (items[_si].s === 'deprecated') { _covDeprecated++; continue; }
+    _covTotal++;
+    if (items[_si].doc) _covDocumented++;
+  }
+  var _covPct = _covTotal > 0 ? Math.round((_covDocumented / _covTotal) * 100) : 0;
+  writeCoverageCache(_covPct, _covDeprecated, _covTotal);
   await redrawBadgeInPlace();
+  console.log('[canon] t6 scan complete', Date.now());
 }
 
 async function writeScanCache(index) {
