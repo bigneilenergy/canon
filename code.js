@@ -2213,9 +2213,9 @@ async function handleResumeBatch(msg) {
 
   if (savedTotal != null && savedTotal > 0) {
     const allComponents = [];
+    try { await figma.loadAllPagesAsync(); } catch (e) {}
     for (const page of figma.root.children) {
       try {
-        await page.loadAsync();
         allComponents.push(...page.findAll(n => n.type === 'COMPONENT' && n.name.charAt(0) !== '.' && !/^\d+:\d+$/.test(n.name)));
       } catch (e) {}
     }
@@ -2235,9 +2235,9 @@ async function handleResumeBatch(msg) {
 
 async function collectComponents() {
   const allComponents = [];
+  try { await figma.loadAllPagesAsync(); } catch (e) {}
   for (const page of figma.root.children) {
     try {
-      await page.loadAsync();
       const nodes = page.findAll(function(n) { return n.type === 'COMPONENT' && n.name.charAt(0) !== '.' && !/^\d+:\d+$/.test(n.name); });
       allComponents.push.apply(allComponents, nodes);
     } catch (e) {
@@ -2260,7 +2260,8 @@ async function processCollectedComponents(components, settings) {
   const total = components.length;
   figma.ui.postMessage({ type: 'SCAN_PROGRESS', found: 0, total });
 
-  // Build page→component map and collect annotation frames in one pass (pages already loaded)
+  // Build page→component map and collect annotation frames in one pass
+  try { await figma.loadAllPagesAsync(); } catch (e) {}
   var pageMap = {};
   var pcAnnotationFrames = [];
   for (var pci = 0; pci < figma.root.children.length; pci++) {
@@ -2372,10 +2373,10 @@ async function performScan(force) {
     preCollectedComponents = null; // Consume — don't reuse on subsequent scans
   } else {
     const allComponents = [];
+    try { await figma.loadAllPagesAsync(); } catch (e) {}
     for (const page of figma.root.children) {
       var nodes = [];
       try {
-        await page.loadAsync();
         var allNodes = page.findAll(function(n) {
           if (n.type === 'COMPONENT' && n.name.charAt(0) !== '.' && !/^\d+:\d+$/.test(n.name)) return true;
           if (n.type === 'FRAME' && n.getPluginData('canon-src-id') !== '') return true;
