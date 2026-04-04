@@ -2492,12 +2492,31 @@ window.onmessage = (event) => {
       $('lib-scanning').style.display = 'flex';
       state.isScanRunning = true;
       state.scanStartTime = Date.now();
-      $('scan-status-text').textContent = 'Scanning your file — this may take a while on large files';
+      $('scan-status-text').textContent = 'Starting scan\u2026';
       $('scan-ring-pct').textContent = '0';
       $('scan-ring').style.strokeDashoffset = '251.3';
       $('lib-cancel-btn').style.display = 'inline-block';
       $('lib-rescan-btn').style.display = 'none';
       break;
+    case 'SCAN_PHASE': {
+      var phaseMessages = {
+        loading:    msg.message || 'Loading pages\u2026',
+        collecting: msg.message || 'Collecting components\u2026',
+        processing: msg.message || 'Scanning\u2026'
+      };
+      $('scan-status-text').textContent = phaseMessages[msg.phase] || msg.message || 'Scanning\u2026';
+      if (msg.phase === 'loading') {
+        $('scan-ring-pct').textContent = '0';
+        $('scan-ring').style.strokeDashoffset = String(251.3 * 0.97);
+      } else if (msg.phase === 'collecting') {
+        $('scan-ring-pct').textContent = '0';
+        $('scan-ring').style.strokeDashoffset = String(251.3 * 0.94);
+      } else if (msg.phase === 'processing') {
+        $('scan-ring-pct').textContent = '0';
+        $('scan-ring').style.strokeDashoffset = String(251.3 * 0.88);
+      }
+      break;
+    }
     case 'SCAN_PROGRESS':       handleScanProgress(msg.found, msg.total); break;
     case 'SCAN_COMPLETE':       handleScanComplete(msg.payload);      break;
     case 'SCAN_CANCELLED':      handleScanCancelled();                break;

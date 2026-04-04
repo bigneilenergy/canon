@@ -2373,6 +2373,7 @@ async function performScan(force) {
   }
 
   figma.ui.postMessage({ type: 'SCAN_COLLECTING' });
+  figma.ui.postMessage({ type: 'SCAN_PHASE', phase: 'loading', message: 'Loading pages\u2026' });
 
   // Use pre-collected components if available, otherwise collect now
   var pageMap = {};
@@ -2383,6 +2384,7 @@ async function performScan(force) {
     preCollectedComponents = null; // Consume — don't reuse on subsequent scans
   } else {
     try { await figma.loadAllPagesAsync(); } catch (e) {}
+    figma.ui.postMessage({ type: 'SCAN_PHASE', phase: 'collecting', message: 'Collecting components\u2026' });
     var allComponentsRaw = [];
     try {
       allComponentsRaw = figma.root.findAllWithCriteria({ types: ['COMPONENT'] });
@@ -2407,6 +2409,8 @@ async function performScan(force) {
     }
     components = allComponents;
   }
+
+  figma.ui.postMessage({ type: 'SCAN_PHASE', phase: 'processing', message: 'Processing ' + components.length + ' components\u2026' });
 
   if (scanCancelled) {
     figma.ui.postMessage({ type: 'SCAN_CANCELLED' });
