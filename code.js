@@ -2373,7 +2373,6 @@ async function performScan(force) {
   }
 
   figma.ui.postMessage({ type: 'SCAN_COLLECTING' });
-  console.log('[canon] t1 scan start', Date.now());
 
   // Use pre-collected components if available, otherwise collect now
   var pageMap = {};
@@ -2384,7 +2383,6 @@ async function performScan(force) {
     preCollectedComponents = null; // Consume — don't reuse on subsequent scans
   } else {
     try { await figma.loadAllPagesAsync(); } catch (e) {}
-    console.log('[canon] t2 after loadAllPages', Date.now());
     var allComponentsRaw = [];
     try {
       allComponentsRaw = figma.root.findAllWithCriteria({ types: ['COMPONENT'] });
@@ -2407,19 +2405,18 @@ async function performScan(force) {
     for (var pmi2 = 0; pmi2 < allComponents.length; pmi2++) {
       pageMap[allComponents[pmi2].id] = findPageForNode(allComponents[pmi2]);
     }
-    var allFramesRaw = [];
-    try {
-      allFramesRaw = figma.root.findAllWithCriteria({ types: ['FRAME'] });
-    } catch (e) {}
-    for (var fi = 0; fi < allFramesRaw.length; fi++) {
-      if (allFramesRaw[fi].getPluginData('canon-src-id') !== '') {
-        allAnnotationFrames.push(allFramesRaw[fi]);
-      }
+    if (readHasDocumented()) {
+      try {
+        var allFramesRaw = figma.root.findAllWithCriteria({ types: ['FRAME'] });
+        for (var fi = 0; fi < allFramesRaw.length; fi++) {
+          if (allFramesRaw[fi].getPluginData('canon-src-id') !== '') {
+            allAnnotationFrames.push(allFramesRaw[fi]);
+          }
+        }
+      } catch (e) {}
     }
     components = allComponents;
   }
-
-  console.log('[canon] t3 after collection, components:', components.length, Date.now());
 
   if (scanCancelled) {
     figma.ui.postMessage({ type: 'SCAN_CANCELLED' });
@@ -2475,8 +2472,6 @@ async function performScan(force) {
     }
   }
 
-  console.log('[canon] t4 after processing loop', Date.now());
-
   if (scanCancelled) {
     figma.ui.postMessage({ type: 'SCAN_CANCELLED' });
     return;
@@ -2505,7 +2500,6 @@ async function performScan(force) {
   };
 
   await writeScanCache(index);
-  console.log('[canon] t5 after writeScanCache', Date.now());
   writeHasDocumented(items.some(function(it) { return it.doc; }));
 
   // A completed scan supersedes any partial batch state
@@ -2534,7 +2528,6 @@ async function performScan(force) {
   var _covPct = _covTotal > 0 ? Math.round((_covDocumented / _covTotal) * 100) : 0;
   writeCoverageCache(_covPct, _covDeprecated, _covTotal);
   await redrawBadgeInPlace();
-  console.log('[canon] t6 scan complete', Date.now());
 }
 
 async function writeScanCache(index) {
