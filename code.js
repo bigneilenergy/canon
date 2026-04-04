@@ -2405,16 +2405,6 @@ async function performScan(force) {
     for (var pmi2 = 0; pmi2 < allComponents.length; pmi2++) {
       pageMap[allComponents[pmi2].id] = findPageForNode(allComponents[pmi2]);
     }
-    if (readHasDocumented()) {
-      try {
-        var allFramesRaw = figma.root.findAllWithCriteria({ types: ['FRAME'] });
-        for (var fi = 0; fi < allFramesRaw.length; fi++) {
-          if (allFramesRaw[fi].getPluginData('canon-src-id') !== '') {
-            allAnnotationFrames.push(allFramesRaw[fi]);
-          }
-        }
-      } catch (e) {}
-    }
     components = allComponents;
   }
 
@@ -2477,8 +2467,23 @@ async function performScan(force) {
     return;
   }
 
+  // Collect annotation frames only if any items are documented (avoids full FRAME traversal on fresh files)
+  var hasDocumentedItems = false;
+  for (var dci = 0; dci < items.length; dci++) {
+    if (items[dci].doc) { hasDocumentedItems = true; break; }
+  }
+  if (hasDocumentedItems) {
+    try {
+      var allFramesRaw = figma.root.findAllWithCriteria({ types: ['FRAME'] });
+      for (var afi = 0; afi < allFramesRaw.length; afi++) {
+        if (allFramesRaw[afi].getPluginData('canon-src-id') !== '') {
+          allAnnotationFrames.push(allFramesRaw[afi]);
+        }
+      }
+    } catch (e) {}
+  }
+
   // Detect orphaned annotation frames (source component no longer exists)
-  // allAnnotationFrames was populated during the collection pass — no second traversal needed.
   const orphaned = [];
   try {
     for (var oi = 0; oi < allAnnotationFrames.length; oi++) {
