@@ -352,6 +352,7 @@ html, body {
 .field-textarea.ai-populated { background: var(--accent-sub); border-color: rgba(245,166,35,0.3); }
 .field-textarea.generating { animation: canonPulse 1.5s ease-in-out infinite; }
 .field-textarea:disabled { opacity: 0.4; cursor: not-allowed; }
+.dev-mode-readonly .field-textarea:disabled { opacity: 0.85; cursor: default; }
 .field-footer {
   display: flex;
   align-items: center;
@@ -5179,6 +5180,15 @@ function setAnnotateReadOnly(on) {
   if (snb) snb.style.display = on ? 'none' : '';
   // Disable all doc field textareas
   document.querySelectorAll('.field-textarea').forEach(function(ta) { ta.disabled = on; });
+  // Dev mode: boost disabled textarea opacity so content is readable
+  var docFields = $('doc-fields');
+  if (docFields) {
+    if (on && state.isDevMode) {
+      docFields.classList.add('dev-mode-readonly');
+    } else {
+      docFields.classList.remove('dev-mode-readonly');
+    }
+  }
   // Hide per-field suggest buttons
   if (on) {
     document.querySelectorAll('.field-suggest-btn').forEach(function(btn) { btn.style.display = 'none'; });
