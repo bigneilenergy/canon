@@ -3008,14 +3008,14 @@ async function populateBadgeChildren(frame, coverage, deprecated, settings, badg
 
     // Tick line — stroke weight: 2.8% of bs, min 1.5px per spec
     const line = figma.createVector();
-    line.vectorNetwork = {
+    await line.setVectorNetworkAsync({
       vertices: [
         { x: tip.x,   y: tip.y   },
         { x: inner.x, y: inner.y },
       ],
       segments: [{ start: 0, end: 1 }],
       regions: [],
-    };
+    });
     line.strokes = [{ type: 'SOLID', color: { r: tc.r, g: tc.g, b: tc.b }, opacity: tc.a }];
     line.strokeWeight = Math.max(2, Math.ceil(bs * 0.028));
     line.strokeCap = 'ROUND';
@@ -3715,6 +3715,8 @@ async function handleExport(msg) {
   const settings = readSettings();
 
   // Find every COMPONENT node in the file — reads pluginData directly, never annotation frames.
+  try { await figma.loadAllPagesAsync(); } catch (e) {}
+
   let allComponents = [];
   try {
     allComponents = figma.root.findAll(n => n.type === 'COMPONENT');
